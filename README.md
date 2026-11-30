@@ -36,8 +36,8 @@ lost over 3 were removed ([full results](docs/backtest-results.md)):
 | Market | TF | Strategy | Target | Min. confluence | Trades (3 years) | PF | Total |
 |---|---|---|---|---|---|---|---|
 | Gold | 5m | Liquidity sweep (London/NY, with 1H trend) | 2R | 5/8 | 107 | 1.31 | +18.7R |
-| Gold | 4h | VWAP 2-sigma snap-back | 1.5R | none | 125 (50% win) | 1.46 | +28.9R |
-| Gold | 4h | VWAP trend pullback | 1R | none | 61 (66% win) | 1.86 | +18.2R |
+| Gold | 4h | VWAP 2-sigma snap-back | 5R | none | 97 (32% win) | 2.01 | +66.7R |
+| Gold | 4h | VWAP trend pullback | 3R | none | 49 (45% win) | 2.41 | +38.4R |
 | Bitcoin | 15m | Trap with trend | 2R | 5/8 | 74 | 1.69 | +26.3R |
 | Bitcoin | 15m | EMA trend pullback | 3R | 6/8 | 203 | 1.24 | +34.6R |
 | Bitcoin | 1h | Trend breakout | 3R | none | 492 | 1.24 | +82.3R |
@@ -47,10 +47,10 @@ lost over 3 were removed ([full results](docs/backtest-results.md)):
 | Bitcoin | 4h | Trend breakout | 5R | 5/8 | 54 | 1.69 | +26.4R |
 | US30 | 1h | Liquidity sweep + absorption (reversal after stops are taken) | 2R | 5/8 | 47 (2 years) | 1.64 | — |
 
-The gold 4h targets were lowered from 5R/2R to 1.5R/1R (Nov 2026) for a higher win
-rate. Both still passed on 3 years of PAXG and, separately, 2 years of COMEX gold
-futures (snap-back 1.5R: 47-50% win, PF 1.28-1.46; pullback 1R: 59-66% win,
-PF 1.43-1.86).
+Gold 4h targets were checked at 1R to 5R on 3 years of PAXG and, separately, 2
+years of COMEX gold futures. Only these targets made money in every third of both
+datasets: snap-back at 5R (PF 2.01 and 1.75) and pullback at 3R (PF 2.41 and
+2.26). Lower targets win more often but lost money in some periods.
 
 Bitcoin figures use the terminal's 0.02% cost per trade (CFD-like). At Binance
 futures taker fees (0.08%) the 15m strategies and the 1h trend breakout drop
