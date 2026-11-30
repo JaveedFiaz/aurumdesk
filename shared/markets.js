@@ -20,7 +20,7 @@ export const MARKETS = [
     plays: {
       M5: { htf: 'H1', history: 105000, strategies: [{ id: 'liq_sweep', rr: 2, gate: 0.625 }] },
       // Swing: 3 years, profitable each year, sells as well as buys.
-      H4: { htf: 'D1', history: 6600, strategies: [{ id: 'vwap_band', rr: 1.5, allHours: true, gate: 0 }, { id: 'vwap_pullback', rr: 1, allHours: true, gate: 0 }] },
+      H4: { htf: 'D1', history: 6600, strategies: [{ id: 'vwap_band', rr: 5, allHours: true, gate: 0 }, { id: 'vwap_pullback', rr: 3, allHours: true, gate: 0 }] },
     },
   },
   {
