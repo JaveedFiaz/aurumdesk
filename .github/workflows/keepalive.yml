@@ -1,0 +1,20 @@
+# Keeps the Render free instance awake: an outside request every ~10 minutes.
+# (The server also pings itself, but Render can still spin it down.)
+name: Keep Pulse awake
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping the live site
+        run: |
+          for i in 1 2 3; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -m 90 https://aurumdesk-zhni.onrender.com/api/config) && [ "$code" = 200 ] && echo "OK $code" && exit 0
+            echo "Attempt $i got $code"; sleep 10
+          done
+          exit 1
