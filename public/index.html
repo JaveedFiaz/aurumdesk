@@ -17,6 +17,10 @@
     <div class="brand">Pulse <b>Scalper</b></div>
     <div class="mtabs" id="mtabs" role="group" aria-label="Market"></div>
     <div class="quote"><span id="price" class="price">—</span><span id="change" class="chg"></span><span id="liveDot" class="live-dot" title="Connecting"></span></div>
+    <div class="seg modes" id="modes" role="group" aria-label="Trading mode">
+      <button type="button" data-mode="scalp" title="5m and 15m setups in the London and New York mornings">⚡ Scalp</button>
+      <button type="button" data-mode="swing" title="1H and 4H setups, held for hours to days">📈 Swing</button>
+    </div>
     <div class="seg" id="tfs" role="group" aria-label="Timeframe"></div>
     <div class="seg" id="views" role="group" aria-label="Chart">
       <button type="button" data-view="pulse">Pulse</button>
@@ -84,6 +88,10 @@
       <ol id="botLog" class="log"></ol>
     </section>
 
+    <section class="card wide levels-card" style="--i:3">
+      <h2>Today's key levels <span id="lvMeta" class="meta"></span></h2>
+      <div id="levels" class="levels"><div class="empty">Drawing today's levels…</div></div>
+    </section>
     <section class="card" style="--i:3"><h2>Order flow <span id="flowMeta" class="meta"></span></h2><div id="flow" class="stack"></div></section>
     <section class="card" style="--i:4"><h2>Whale tape <span id="whaleMeta" class="meta"></span></h2><div id="whaleSum"></div><ol id="whales" class="list whales"></ol></section>
     <section class="card" style="--i:5"><h2>Liquidity <span id="liqMeta" class="meta"></span></h2><div id="liq" class="stack"></div></section>

@@ -368,3 +368,37 @@ body.meme-mode .top .quote, body.meme-mode #tfs, body.meme-mode #views, body.mem
 @media (max-width: 900px) { .mm-body { grid-template-columns: 1fr; } .mm-chart-wrap { height: 420px; } }
 .mm-coins button.alt { color: var(--text); box-shadow: inset 0 0 0 1px rgba(196, 181, 253, .45); }
 .mm-coins button.alt[aria-pressed="true"] { color: #140a2e; }
+
+/* Scalp / swing mode switch */
+.seg.modes button { font-weight: 700; }
+.seg.modes button[data-mode="scalp"][aria-pressed="true"] { background: #ffd166; color: #1a1430; box-shadow: 0 4px 22px rgba(255, 209, 102, .35); }
+.seg.modes button[data-mode="swing"][aria-pressed="true"] { background: #7dd3fc; color: #0b1a2a; box-shadow: 0 4px 22px rgba(125, 211, 252, .35); }
+
+/* Scalp day: trades and losses today, and the scalp windows */
+.scalp-day { display: grid; gap: 4px; padding: 10px 12px; margin-bottom: 10px; border-radius: 14px; background: var(--chip); border-left: 3px solid var(--faint); }
+.scalp-day .sd-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; font-size: 13px; }
+.scalp-day .sd-top span { font-size: 12px; color: var(--muted); }
+.scalp-day .sd-msg { font-weight: 700; font-size: 13px; }
+.scalp-day.go { border-left-color: var(--bull); }
+.scalp-day.go .sd-msg { color: var(--bull); }
+.scalp-day.stop { border-left-color: var(--bear); }
+.scalp-day.stop .sd-msg { color: var(--bear); }
+.scalp-day.wait { border-left-color: #ffd166; }
+
+/* Today's key levels */
+.levels { display: grid; gap: 10px; }
+.lv-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.lv { display: grid; gap: 2px; padding: 9px 10px; border-radius: 12px; background: var(--chip); border-top: 3px solid var(--faint); min-width: 0; }
+.lv.res { border-top-color: var(--bear); }
+.lv.sup { border-top-color: var(--bull); }
+.lv.reaction { border-top-style: dashed; }
+.lv.now { border-top-color: var(--accent); background: rgba(196, 181, 253, .12); }
+.lv-id { font-weight: 800; font-size: 13px; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.lv-id span { font-weight: 600; font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+.lv-p { font-size: 15px; font-weight: 700; }
+.lv-d { font-size: 12px; color: var(--muted); }
+.lv-t { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lv-plan { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; }
+.lv-plan li.bull::marker { color: var(--bull); }
+.lv-plan li.bear::marker { color: var(--bear); }
+@media (max-width: 900px) { .lv-row { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); } }

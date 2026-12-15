@@ -13,12 +13,15 @@ export const MARKETS = [
     unit: 'oz',
     lot: 100,
     costBps: 1, // round-trip spread + slippage, in basis points of price (about $0.40/oz)
+    round: 50, // round-number step for the daily key levels
     closedWeekends: true, // spot gold is shut Friday 21:00 to Sunday 23:00 UTC (PAXG is not)
     // Only strategies profitable in each of the last 3 years (docs/backtest-results.md).
     // Dropped after the 3-year check: 15m volume breakout, zone retest, EMA pullback,
     // zone rejection; 5m trap + order flow, session sweep, zone rejection; 1m sweep into zone.
     plays: {
-      M5: { htf: 'H1', history: 105000, strategies: [{ id: 'liq_sweep', rr: 2, gate: 0.625 }] },
+      // Scalp: NY VWAP reclaim with the 1H EMA 50 trend (1 year 5m: 183 trades,
+      // 43% won, PF 1.26; picked on 2024-25 data and confirmed on 2025-26).
+      M5: { htf: 'H1', history: 105000, strategies: [{ id: 'liq_sweep', rr: 2, gate: 0.625 }, { id: 'vwap_rc_ny', rr: 2, gate: 0, maxPerDay: 3 }] },
       // Swing: 3 years, profitable each year, sells as well as buys.
       H4: { htf: 'D1', history: 6600, strategies: [{ id: 'vwap_band', rr: 5, allHours: true, gate: 0 }, { id: 'vwap_pullback', rr: 3, allHours: true, gate: 0 }] },
     },
@@ -32,12 +35,15 @@ export const MARKETS = [
     unit: 'BTC',
     lot: 1,
     costBps: 2,
+    round: 1000,
     plays: {
       // Bitcoin trades around the clock: these strategies also scan outside London/NY hours.
       // Only strategies profitable in each of the last 3 years at the 0.02% cost used here.
       // Dropped after the 3-year check: 15m volume surge, zone rejection; 5m trap + order
       // flow, session sweep, zone rejection; 1m sweep into zone.
-      M15: { htf: 'H1', history: 70000, strategies: [{ id: 'trap_trend', rr: 2, allHours: true, gate: 0.625 }, { id: 'ema_pullback', rr: 3, allHours: true, gate: 0.75 }] },
+      // Scalp: VWAP reclaim in the London/NY mornings with the 1H EMA 50 trend
+      // (2 years: 462 trades, 34% won at 3R, PF 1.26, profitable in each third).
+      M15: { htf: 'H1', history: 70000, strategies: [{ id: 'trap_trend', rr: 2, allHours: true, gate: 0.625 }, { id: 'ema_pullback', rr: 3, allHours: true, gate: 0.75 }, { id: 'vwap_rc_ln', rr: 3, allHours: true, gate: 0, maxPerDay: 3 }] },
       // Crypto trend breakout: 48-hour high/low broken on volume with taker flow (3 years: 492 trades, PF 1.14 at futures taker fees).
       H1: { htf: 'H4', history: 26000, strategies: [{ id: 'donch_break', rr: 3, allHours: true, gate: 0 }, { id: 'zone_retest', rr: 5, allHours: true, gate: 0 }, { id: 'pdhl_reject', rr: 5, allHours: true, gate: 0 }] },
       // Swing: 3 years, profitable each year, longs and shorts both.
@@ -53,6 +59,7 @@ export const MARKETS = [
     unit: 'contract',
     lot: 1,
     costBps: 1,
+    round: 250,
     closedWeekends: true,
     // Dow futures, 1h, Jun 2024 - Nov 2026 (the history Yahoo provides): of 150
     // strategy combinations only liquidity absorption passed the strict test
@@ -66,3 +73,7 @@ export const MARKETS = [
 
 export const MARKET_BY_ID = Object.fromEntries(MARKETS.map((m) => [m.id, m]));
 export const PLAY_TFS = ['M1', 'M5', 'M15', 'H1', 'H4'];
+// Scalp mode: the fast plays (London/NY intraday). Swing mode: 1H and 4H.
+export const SCALP_TFS = ['M1', 'M5', 'M15'];
+export const SWING_TFS = ['H1', 'H4'];
+export const modeOf = (tf) => (SCALP_TFS.includes(tf) ? 'scalp' : 'swing');

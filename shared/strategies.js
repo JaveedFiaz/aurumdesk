@@ -51,6 +51,8 @@ export const RETIRED = [
   { id: 'surge_go', name: 'Volume surge go', desc: 'A 2.5× volume candle with a full body and order flow behind it, in the higher-timeframe trend, closing at a 10-candle extreme.' },
   { id: 'vwap_reclaim', name: 'VWAP reclaim', desc: 'In the higher-timeframe trend, price reclaims the daily VWAP after at least three candles on the wrong side, on above-average volume.' },
   { id: 'inside_break', name: 'Inside-bar breakout', desc: 'An inside candle breaks out in the higher-timeframe trend direction on above-average volume.' },
+  { id: 'vwap_rc_ny', name: 'NY VWAP reclaim', desc: 'New York morning (08:00-11:30 New York time): with the 1H EMA 50 rising (falling) and the last hour above (below) it, a candle closes back above (below) the daily VWAP after closing on the other side. Stop under (over) the last 6 candles. Scalp, 2R.' },
+  { id: 'vwap_rc_ln', name: 'VWAP reclaim (London/NY)', desc: 'London or New York morning (08:00-11:30 local time): with the 1H EMA 50 trend, a candle closes back across the daily VWAP. Stop beyond the last 6 candles. Scalp.' },
 ];
 
 export const STRATEGY_BY_ID = Object.fromEntries([...STRATEGIES, ...RETIRED].map((s) => [s.id, s]));
@@ -112,11 +114,16 @@ export function buildHtf(h) {
   const k50 = 2 / 51;
   let e20 = h[0].close;
   let e50 = h[0].close;
+  let e50Prev = e50;
   for (const x of h) {
     e20 += (x.close - e20) * k20;
+    e50Prev = e50;
     e50 += (x.close - e50) * k50;
   }
-  return { trend: ms.trend, zones: supplyDemand(h, a, ms.trendAt).filter((z) => !z.broken), emaTrend: e20 > e50 ? 'bull' : e20 < e50 ? 'bear' : null };
+  // 1H EMA 50 trend: last closed hour on the EMA's side and the EMA sloping that way.
+  const last = h[h.length - 1].close;
+  const slopeTrend = last > e50 && e50 > e50Prev ? 'bull' : last < e50 && e50 < e50Prev ? 'bear' : null;
+  return { trend: ms.trend, zones: supplyDemand(h, a, ms.trendAt).filter((z) => !z.broken), emaTrend: e20 > e50 ? 'bull' : e20 < e50 ? 'bear' : null, slopeTrend };
 }
 
 function plan(dir, bar, stop, extra = {}) {
@@ -192,7 +199,38 @@ export function strongZones(zones, htf, A) {
     .filter((z) => !z.broken && (z.htf || z.score >= 50) && (z.touches ?? 0) <= 3 && z.top - z.bottom <= 2.5 * A);
 }
 
+
+// VWAP reclaim with the 1H EMA 50 trend, in a morning session window. Tested on
+// gold 5m (2 years, picked on year 1 and confirmed on year 2) and BTC 15m.
+function vwapReclaim(ctx, windows) {
+  const { w, a, vw, htf } = ctx;
+  const L = w.length - 1;
+  if (!htf || !htf.slopeTrend || !vw || L < 7) return null;
+  const bar = w[L];
+  const inWin = windows.some(([tz]) => {
+    const t = localMinutes(tz, bar.time);
+    return t.wd !== 'Sat' && t.wd !== 'Sun' && t.min >= 480 && t.min < 690;
+  });
+  if (!inWin) return null;
+  const now = vw[L]?.value;
+  if (now == null) return null;
+  const dir = htf.slopeTrend;
+  const bull = dir === 'bull';
+  const prev = w[L - 1].close;
+  if (bull ? !(prev < now && bar.close >= now) : !(prev > now && bar.close <= now)) return null;
+  const A = a[L];
+  let ext = bull ? bar.low : bar.high;
+  for (let k = L - 5; k < L; k++) ext = bull ? Math.min(ext, w[k].low) : Math.max(ext, w[k].high);
+  const stop = bull ? ext - 0.1 * A : ext + 0.1 * A;
+  const risk = Math.abs(bar.close - stop);
+  if (!(risk >= 0.3 * A && risk <= 4 * A)) return null;
+  return plan(dir, bar, stop, { fixedStop: true, why: `Closed back ${bull ? 'above' : 'below'} the daily VWAP ${now.toFixed(2)} with the 1H trend` });
+}
+
 export const CHECKS = {
+  vwap_rc_ny: (ctx) => vwapReclaim(ctx, [['America/New_York']]),
+  vwap_rc_ln: (ctx) => vwapReclaim(ctx, [['Europe/London'], ['America/New_York']]),
+
   // Trend pullback: EMA 20 above EMA 50 (below for shorts), price dips to the
   // EMA 20 and closes back on the trend side with buyers (sellers) in control.
   ema_pullback(ctx) {

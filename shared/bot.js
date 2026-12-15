@@ -97,7 +97,7 @@ export function backtest(c, h = [], { rules = DEFAULT_RULES, strategies = STRATE
       htf = buildHtf(h.slice(Math.max(0, hIdx - HTF_WINDOW), hIdx));
     }
 
-    const todo = strategies.filter((id) => (inSess || rules.allHours.includes(id)) && !live.has(id) && (perDay.get(`${id}:${dayKey(bar.time)}`) || 0) < rules.maxPerDay);
+    const todo = strategies.filter((id) => (inSess || rules.allHours.includes(id)) && !live.has(id) && (perDay.get(`${id}:${dayKey(bar.time)}`) || 0) < (rules.maxPerDayBy?.[id] ?? rules.maxPerDay));
     if (!todo.length) continue;
     const ctx = buildContext(c.slice(Math.max(0, i - WINDOW + 1), i + 1), htf);
     for (const s of scanBar(ctx, rules, todo)) {
@@ -193,7 +193,7 @@ function dropForming(candles, sec, now) {
 export function analyze(c, h, { tf = BOT_TF, htf = BOT_HTF, include = STRATEGIES, rules = DEFAULT_RULES, cot = null, now = Date.now() / 1000, prior = null, full = false, label = '' } = {}) {
   if (c.length < WARMUP + 50) throw new Error(`Not enough ${tf.id} history`);
   const ids = include.map((x) => x.id);
-  rules = { ...rules, rrBy: { ...Object.fromEntries(include.filter((x) => x.rr).map((x) => [x.id, x.rr])), ...rules.rrBy }, allHours: include.filter((x) => x.allHours).map((x) => x.id) };
+  rules = { ...rules, rrBy: { ...Object.fromEntries(include.filter((x) => x.rr).map((x) => [x.id, x.rr])), ...rules.rrBy }, maxPerDayBy: Object.fromEntries(include.filter((x) => x.maxPerDay).map((x) => [x.id, x.maxPerDay])), allHours: include.filter((x) => x.allHours).map((x) => x.id) };
   const opts = { rules, cot, strategies: ids, tfSec: tf.sec, htfSec: htf.sec };
   const tail = 900;
   const trades = prior ? backtest(c.slice(-tail), h.slice(-(HTF_WINDOW + Math.ceil((tail * tf.sec) / htf.sec) + 5)), opts) : backtest(c, h, opts);
