@@ -145,3 +145,28 @@ export function dailyLevels(h1, { now = Date.now() / 1000, round = 0, each = 3 }
   if (r2 || s2) plan.push({ kind: 'reaction', text: `${[r2 && r2.id, s2 && s2.id].filter(Boolean).join(' and ')}${resistance[2] || support[2] ? ' and beyond' : ''} are reaction zones: price turned there in 54-61% of tests. Good places to take profit, or to look for a reversal with confirmation.` });
   return { day: dayStart, ref, atr, tol, resistance, support, plan };
 }
+
+// Role reversal: a level starts as resistance (above the open) or support
+// (below). Each time a closed 1H candle today closes through it, it swaps:
+// broken resistance becomes support, broken support becomes resistance.
+export function levelRoles(daily, h1, now = Date.now() / 1000) {
+  if (!daily) return [];
+  const closed = (h1 || []).filter((x) => x.time >= daily.day && x.time + 3600 <= now);
+  return [...daily.resistance, ...daily.support].map((l) => {
+    let role = l.side;
+    let flips = 0;
+    let brokeAt = null;
+    for (const x of closed) {
+      if (role === 'res' && x.close > l.price) {
+        role = 'sup';
+        flips++;
+        brokeAt = x.time + 3600;
+      } else if (role === 'sup' && x.close < l.price) {
+        role = 'res';
+        flips++;
+        brokeAt = x.time + 3600;
+      }
+    }
+    return { ...l, role, flips, brokeAt, flipped: role !== l.side };
+  });
+}
