@@ -542,24 +542,21 @@ async function loadHtf() {
   } catch { /* the chart's own zones still show */ }
 }
 
-// Buy and sell zones are always on the chart, AHEAD of price: the strategies'
-// own areas, plus the nearest fresh demand below and supply above from this
-// timeframe and the 1H chart (up to two per side). Each comes with a plan: a
-// limit entry at the zone edge, a stop beyond the zone and a 2R target. Zones
-// scoring 70+ (60+ on 1H) and untouched order blocks are marked STRONG.
+// Buy and sell zones are always on the chart, AHEAD of price. They come only
+// from the 1H chart, so 1m, 5m and 15m all show the SAME zones (zones built
+// from each small timeframe disagreed with each other and were never shown to
+// be an edge). Up to two per side, nearest first, each with a plan: a limit
+// entry at the zone edge, a stop a quarter of a 1H ATR beyond and a 2R target.
+// Zones scoring 60+ and untouched order blocks are marked STRONG.
 function withZones(areas) {
-  const r = state.result;
   const c = state.candles;
-  if (!r || !c.length) return areas;
+  const h = state.htf && state.htf.market === state.market ? state.htf.result : null;
+  if (!h || !c.length) return areas;
   const price = c[c.length - 1].close;
-  const A = r.atr || 0;
+  const A = h.atr || 0;
   const out = [...areas];
   const overlaps = (z) => out.some((a) => a.dir === z.side && z.bottom <= a.top && z.top >= a.bottom);
-  const h = state.htf && state.htf.market === state.market ? state.htf.result : null;
-  const pool = [
-    ...[...r.zones, ...r.orderBlocks].map((z) => ({ ...z, src: TF[state.tf].label, cap: 2.5 * A, strongAt: 70 })),
-    ...(h ? [...h.zones, ...h.orderBlocks].map((z) => ({ ...z, src: '1H', cap: 2 * (h.atr || 0), strongAt: 60 })) : []),
-  ];
+  const pool = [...h.zones, ...h.orderBlocks].map((z) => ({ ...z, src: '1H', cap: 2 * A, strongAt: 60 }));
   for (const dir of ['bull', 'bear']) {
     const bull = dir === 'bull';
     pool
@@ -575,7 +572,7 @@ function withZones(areas) {
         const stop = bull ? z.bottom - 0.25 * A : z.top + 0.25 * A;
         const target = entry + (bull ? 2 : -2) * Math.abs(entry - stop);
         out.push({
-          dir, top: z.top, bottom: z.bottom, time: (z.createdTime ?? z.time) + (z.src === '1H' ? 3600 : 0), watch: true, src: z.src,
+          dir, top: z.top, bottom: z.bottom, time: (z.createdTime ?? z.time) + 3600, watch: true, src: z.src,
           strong: ob ? !z.touches : z.score >= z.strongAt, score: z.score, kind: ob ? 'order block' : bull ? 'demand' : 'supply',
           plan: { entry, stop, target }, primary: n === 0, near: A > 0 && Math.abs(price - entry) <= A,
         });
