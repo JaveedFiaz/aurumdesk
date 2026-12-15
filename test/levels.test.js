@@ -74,3 +74,23 @@ test('scalp and swing modes split the plays by timeframe', () => {
   assert.ok(gold.plays.M5.strategies.some((s) => s.id === 'vwap_rc_ny'));
   assert.ok(MARKETS.find((m) => m.id === 'btc').plays.M15.strategies.some((s) => s.id === 'vwap_rc_ln'));
 });
+
+test('levels flip role when a 1H candle closes through them', async () => {
+  const { levelRoles } = await import('../shared/levels.js');
+  const day = Date.UTC(2026, 11, 15) / 1000;
+  const daily = { day, resistance: [{ id: 'R1', price: 110, side: 'res' }], support: [{ id: 'S1', price: 90, side: 'sup' }] };
+  const bar = (h, close) => ({ time: day + h * 3600, open: close, high: close + 1, low: close - 1, close });
+  // Before any close above 110, R1 is resistance.
+  let r = levelRoles(daily, [bar(0, 100), bar(1, 109)], day + 3 * 3600);
+  assert.deepEqual(r.map((l) => l.role), ['res', 'sup']);
+  // A 1H close above 110: R1 becomes support.
+  r = levelRoles(daily, [bar(0, 100), bar(1, 111)], day + 3 * 3600);
+  assert.equal(r[0].role, 'sup');
+  assert.equal(r[0].flipped, true);
+  assert.equal(r[0].brokeAt, day + 2 * 3600);
+  // A forming candle does not count yet.
+  assert.equal(levelRoles(daily, [bar(0, 100), bar(1, 111)], day + 1.5 * 3600)[0].role, 'res');
+  // Back below: resistance again. S1 broken down: resistance.
+  r = levelRoles(daily, [bar(0, 111), bar(1, 108), bar(2, 89)], day + 4 * 3600);
+  assert.deepEqual(r.map((l) => [l.role, l.flips]), [['res', 2], ['res', 1]]);
+});

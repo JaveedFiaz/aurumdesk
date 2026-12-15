@@ -2,7 +2,7 @@ import { TF, bucketStart } from '/shared/timeframes.js';
 import { analyze, vwap, vwapAnchor } from '/shared/analysis.js';
 import { STRATEGY_BY_ID } from '/shared/strategies.js';
 import { SCALP_TFS, SWING_TFS, modeOf } from '/shared/markets.js';
-import { dailyLevels } from '/shared/levels.js';
+import { dailyLevels, levelRoles } from '/shared/levels.js';
 import { Overlay } from '/overlay.js';
 import { sessionsNow } from '/sessions.js';
 import { feed } from '/feed.js';
@@ -532,6 +532,7 @@ async function loadHtf() {
     if (market !== state.market || raw.length < 60) return;
     const lv = dailyLevels(raw, { round: m.round || 0 });
     state.daily = lv ? { ...lv, market } : null;
+    state.h1 = { market, candles: raw };
     drawDaily();
     drawLevels();
     renderLevelsPanel();
@@ -612,21 +613,23 @@ function renderBias() {
 // Today's key levels (drawn at 00:00 UTC from closed 1H candles): R1/S1 are
 // decision levels (break or reverse), R2/S2 and beyond are reaction zones.
 let dailyLines = [];
+// Each level's current role: swaps after a 1H candle closes through it.
+const roles = () => (state.daily && state.h1?.market === state.daily.market ? levelRoles(state.daily, state.h1.candles) : [...(state.daily?.resistance || []), ...(state.daily?.support || [])].map((l) => ({ ...l, role: l.side, flips: 0, flipped: false })));
 function drawDaily() {
   dailyLines.forEach((l) => candleSeries.removePriceLine(l));
   dailyLines = [];
   const d = state.daily;
   if (!d || d.market !== state.market || !state.layers.daily || !state.candles.length) return;
-  for (const l of [...d.resistance, ...d.support]) {
-    const res = l.side === 'res';
+  for (const l of roles()) {
+    const res = l.role === 'res';
     const dec = l.tier === 'decision';
     dailyLines.push(candleSeries.createPriceLine({
       price: l.price,
       color: res ? (dec ? '#ff5d73' : 'rgba(255,93,115,0.7)') : (dec ? '#24d79b' : 'rgba(36,215,155,0.7)'),
-      lineWidth: dec ? 2 : 1,
-      lineStyle: dec ? LC.LineStyle.Solid : LC.LineStyle.Dashed,
+      lineWidth: dec || l.flipped ? 2 : 1,
+      lineStyle: dec || l.flipped ? LC.LineStyle.Solid : LC.LineStyle.Dashed,
       axisLabelVisible: true,
-      title: `${l.id} ${dec ? 'decision' : 'reaction'}`,
+      title: `${l.id} ${res ? 'RESISTANCE' : 'SUPPORT'}${l.flipped ? ' (flipped)' : ''}`,
     }));
   }
 }
@@ -644,18 +647,24 @@ function renderLevelsPanel() {
     return;
   }
   const price = state.prices[state.market] ?? state.candles[state.candles.length - 1]?.close;
-  const key = `${d.market}:${d.day}:${Number.isFinite(price) ? Math.round(price / (d.atr * 0.01)) : 0}`;
+  const ls = roles().sort((a, z) => a.price - z.price);
+  const key = `${d.market}:${d.day}:${ls.map((l) => l.role).join('')}:${Number.isFinite(price) ? Math.round(price / (d.atr * 0.01)) : 0}`;
   if (key === lvKey) return;
   lvKey = key;
-  $('lvMeta').textContent = `${mk().label} · drawn at today's open (00:00 UTC), fixed all day · typical daily range ${fmt(d.atr)}`;
-  const cell = (l) => `<div class="lv ${l.side} ${l.tier}" title="${esc(l.tags.join(' · '))}">
-      <div class="lv-id">${l.id}<span>${l.tier === 'decision' ? 'decision' : 'reaction zone'}</span></div>
+  $('lvMeta').textContent = `${mk().label} · drawn at today's open (00:00 UTC) · a level flips when a 1H candle closes through it · typical daily range ${fmt(d.atr)}`;
+  const hm = (t) => new Date(t * 1000).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const cell = (l) => `<div class="lv ${l.role} ${l.tier}${l.flipped ? ' flipped' : ''}" title="${esc(l.tags.join(' · '))}">
+      <div class="lv-id">${l.id}<span>${l.role === 'res' ? 'Resistance' : 'Support'}</span></div>
       <div class="lv-p mono">${fmt(l.price)}</div>
       <div class="lv-d mono">${Number.isFinite(price) ? signed(l.price - price) : ''}</div>
-      <div class="lv-t">${esc(l.tags.slice(0, 3).join(' · '))}</div></div>`;
+      <div class="lv-t">${l.flipped ? `broken ${hm(l.brokeAt)} → now ${l.role === 'res' ? 'resistance' : 'support'}` : esc(l.tier === 'decision' ? 'decision level' : 'reaction zone')}</div></div>`;
   const now = `<div class="lv now"><div class="lv-id">NOW</div><div class="lv-p mono">${fmt(price)}</div><div class="lv-d mono muted">open ${fmt(d.ref)}</div><div class="lv-t">${Number.isFinite(price) && price > d.ref ? 'above' : 'below'} today's open</div></div>`;
-  el.innerHTML = `<div class="lv-row">${[...d.support].reverse().map(cell).join('')}${now}${d.resistance.map(cell).join('')}</div>
-    <ul class="lv-plan">${d.plan.map((p) => `<li class="${p.dir || ''}">${esc(p.text)}</li>`).join('')}</ul>
+  const at = Number.isFinite(price) ? ls.filter((l) => l.price < price).length : ls.filter((l) => l.side === 'sup').length;
+  const cells = ls.map(cell);
+  cells.splice(at, 0, now);
+  const flips = ls.filter((l) => l.flipped).map((l) => ({ dir: l.role === 'sup' ? 'bull' : 'bear', text: `${l.id} ${fmt(l.price)} broke (1H close ${l.role === 'sup' ? 'above' : 'below'} it) → now ${l.role === 'sup' ? 'SUPPORT: look to buy a pullback to it, stop below it' : 'RESISTANCE: look to sell a pullback to it, stop above it'}.` }));
+  el.innerHTML = `<div class="lv-row">${cells.join('')}</div>
+    <ul class="lv-plan">${[...flips, ...d.plan].map((p) => `<li class="${p.dir || ''}">${esc(p.text)}</li>`).join('')}</ul>
     <div class="muted small">Tested at each day's open over a year of gold and 2 years of BTC: R1/S1 broke about as often as they held (a decision point, so wait for a 1H close or a clear wick). R2/S2 and beyond reversed 54–61% of the time they were reached, against 47–50% for random levels.</div>`;
 }
 
@@ -1689,7 +1698,7 @@ async function boot() {
   setInterval(loadPaper, 3000);
   setInterval(() => load({ soft: true }), 60000);
   setInterval(loadDayOpen, 5 * 60000);
-  setInterval(loadHtf, 5 * 60000);
+  setInterval(loadHtf, 2 * 60000); // also catches each 1H close that flips a level
   setInterval(renderPills, 30000);
   setInterval(() => { if (state.news) $('events').querySelectorAll('.event b.mono').forEach((el, i) => { el.textContent = countdown(state.news.events[i].time); }); }, 1000);
 }
