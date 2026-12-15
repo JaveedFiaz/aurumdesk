@@ -1,6 +1,8 @@
 import { TF, bucketStart } from '/shared/timeframes.js';
 import { analyze, vwap, vwapAnchor } from '/shared/analysis.js';
 import { STRATEGY_BY_ID } from '/shared/strategies.js';
+import { SCALP_TFS, SWING_TFS, modeOf } from '/shared/markets.js';
+import { dailyLevels } from '/shared/levels.js';
 import { Overlay } from '/overlay.js';
 import { sessionsNow } from '/sessions.js';
 import { feed } from '/feed.js';
@@ -35,6 +37,7 @@ const store = {
 
 const LAYERS = [
   { id: 'signals', label: 'Setups & areas' },
+  { id: 'daily', label: 'Daily levels' },
   { id: 'levels', label: 'Key levels' },
   { id: 'surges', label: 'Volume surges' },
   { id: 'structure', label: 'Structure' },
@@ -44,12 +47,16 @@ const LAYERS = [
   { id: 'vwap', label: 'VWAP' },
   { id: 'past', label: 'Backtest trades' },
 ];
-const DEFAULT_LAYERS = { past: false, signals: true, levels: true, surges: true, structure: false, zones: false, ob: false, liq: false, walls: true, vwap: true, htf: false, sr: false, profile: false };
+const DEFAULT_LAYERS = { past: false, signals: true, daily: true, levels: true, surges: true, structure: false, zones: false, ob: false, liq: false, walls: true, vwap: true, htf: false, sr: false, profile: false };
 const TFS = ['M1', 'M5', 'M15', 'H1', 'H4'];
 
+const MODE_TFS = { scalp: SCALP_TFS, swing: SWING_TFS };
+const startMode = store.get('mode', 'scalp') === 'swing' ? 'swing' : 'scalp';
 const state = {
+  mode: startMode,
   market: store.get('market', 'gold'),
-  tf: TFS.includes(store.get('tf')) ? store.get('tf') : 'M5',
+  tf: MODE_TFS[startMode].includes(store.get('tf')) ? store.get('tf') : startMode === 'scalp' ? 'M5' : 'H1',
+  daily: null, // today's key levels, drawn at the day's open
   view: store.get('view', 'pulse') === 'tv' ? 'tv' : 'pulse',
   layers: { ...DEFAULT_LAYERS, ...store.get('layers', {}) },
   token: store.get('token', ''),
@@ -77,6 +84,14 @@ const state = {
 };
 const mk = () => state.cfg.markets.find((m) => m.id === state.market) || { id: state.market, label: state.market, unit: '' };
 const mkOf = (id) => state.cfg.markets.find((m) => m.id === id) || {};
+const inMode = (tf) => modeOf(tf) === state.mode;
+// The market's plays that belong to the current mode (scalp: 1m-15m, swing: 1H/4H).
+const modePlays = (b = state.bots[state.market]) => Object.entries(b?.tfs || {}).filter(([tf]) => inMode(tf));
+// The timeframe a mode opens on: the market's own play in that mode, else a default.
+function modeTf(market, mode) {
+  const tfs = Object.keys(state.bots[market]?.tfs || {}).filter((tf) => modeOf(tf) === mode);
+  return tfs[0] || (mode === 'scalp' ? 'M5' : 'H1');
+}
 // Gold is shown at spot prices while its candles, book and signals come from
 // PAXG: everything from PAXG is shifted by the live spot-minus-PAXG gap.
 const basisOf = (m = state.market) => (mkOf(m).spot ? state.basis[m] || 0 : 0);
@@ -166,6 +181,9 @@ async function load({ soft = false } = {}) {
     wallLines = [];
     levelLines.forEach((l) => candleSeries.removePriceLine(l));
     levelLines = [];
+    dailyLines.forEach((l) => candleSeries.removePriceLine(l));
+    dailyLines = [];
+    if (state.daily && state.daily.market !== market) state.daily = null;
     if (state.flow && state.flow.market !== market) state.flow = null;
   }
   try {
@@ -233,6 +251,7 @@ async function load({ soft = false } = {}) {
     else chart.timeScale().setVisibleLogicalRange({ from: candles.length - 90, to: candles.length + 22 });
     runAnalysis();
     drawMarkers();
+    drawDaily();
     $('banner').hidden = true;
     if (state.live.market !== market || state.live.tf !== tf) startLive();
     if (!state.htf || state.htf.market !== market) loadHtf();
@@ -505,12 +524,17 @@ async function loadHtf() {
   try {
     let raw = null;
     if (m.goldChart) {
-      const g = await feed.gold('H1', 500).catch(() => null);
+      const g = await feed.gold('H1', 800).catch(() => null);
       if (g && /perpetual/.test(g.source) && g.candles.length > 100) raw = g.candles;
     }
-    if (!raw && m.binance) raw = (await binance.candles(m.binance, 'H1', 500)).map((c) => sh(c, basisOf(market)));
-    if (!raw) raw = (await feed.candles(market, 'H1', 500)).map((c) => sh(c, basisOf(market)));
+    if (!raw && m.binance) raw = (await binance.candles(m.binance, 'H1', 800)).map((c) => sh(c, basisOf(market)));
+    if (!raw) raw = (await feed.candles(market, 'H1', 800)).map((c) => sh(c, basisOf(market)));
     if (market !== state.market || raw.length < 60) return;
+    const lv = dailyLevels(raw, { round: m.round || 0 });
+    state.daily = lv ? { ...lv, market } : null;
+    drawDaily();
+    drawLevels();
+    renderLevelsPanel();
     state.htf = { market, result: analyze(raw.slice(0, -1), { tf: TF.H1 }) };
     pushOverlay();
     renderGuide();
@@ -585,6 +609,56 @@ function renderBias() {
   ].join('');
 }
 
+// Today's key levels (drawn at 00:00 UTC from closed 1H candles): R1/S1 are
+// decision levels (break or reverse), R2/S2 and beyond are reaction zones.
+let dailyLines = [];
+function drawDaily() {
+  dailyLines.forEach((l) => candleSeries.removePriceLine(l));
+  dailyLines = [];
+  const d = state.daily;
+  if (!d || d.market !== state.market || !state.layers.daily || !state.candles.length) return;
+  for (const l of [...d.resistance, ...d.support]) {
+    const res = l.side === 'res';
+    const dec = l.tier === 'decision';
+    dailyLines.push(candleSeries.createPriceLine({
+      price: l.price,
+      color: res ? (dec ? '#ff5d73' : 'rgba(255,93,115,0.7)') : (dec ? '#24d79b' : 'rgba(36,215,155,0.7)'),
+      lineWidth: dec ? 2 : 1,
+      lineStyle: dec ? LC.LineStyle.Solid : LC.LineStyle.Dashed,
+      axisLabelVisible: true,
+      title: `${l.id} ${dec ? 'decision' : 'reaction'}`,
+    }));
+  }
+}
+
+let lvKey = '';
+function renderLevelsPanel() {
+  const d = state.daily;
+  const el = $('levels');
+  if (!d || d.market !== state.market) {
+    if (lvKey !== 'none') {
+      lvKey = 'none';
+      $('lvMeta').textContent = '';
+      el.innerHTML = '<div class="empty">Drawing today\'s levels…</div>';
+    }
+    return;
+  }
+  const price = state.prices[state.market] ?? state.candles[state.candles.length - 1]?.close;
+  const key = `${d.market}:${d.day}:${Number.isFinite(price) ? Math.round(price / (d.atr * 0.01)) : 0}`;
+  if (key === lvKey) return;
+  lvKey = key;
+  $('lvMeta').textContent = `${mk().label} · drawn at today's open (00:00 UTC), fixed all day · typical daily range ${fmt(d.atr)}`;
+  const cell = (l) => `<div class="lv ${l.side} ${l.tier}" title="${esc(l.tags.join(' · '))}">
+      <div class="lv-id">${l.id}<span>${l.tier === 'decision' ? 'decision' : 'reaction zone'}</span></div>
+      <div class="lv-p mono">${fmt(l.price)}</div>
+      <div class="lv-d mono">${Number.isFinite(price) ? signed(l.price - price) : ''}</div>
+      <div class="lv-t">${esc(l.tags.slice(0, 3).join(' · '))}</div></div>`;
+  const now = `<div class="lv now"><div class="lv-id">NOW</div><div class="lv-p mono">${fmt(price)}</div><div class="lv-d mono muted">open ${fmt(d.ref)}</div><div class="lv-t">${Number.isFinite(price) && price > d.ref ? 'above' : 'below'} today's open</div></div>`;
+  el.innerHTML = `<div class="lv-row">${[...d.support].reverse().map(cell).join('')}${now}${d.resistance.map(cell).join('')}</div>
+    <ul class="lv-plan">${d.plan.map((p) => `<li class="${p.dir || ''}">${esc(p.text)}</li>`).join('')}</ul>
+    <div class="muted small">Tested at each day's open over a year of gold and 2 years of BTC: R1/S1 broke about as often as they held (a decision point, so wait for a 1H close or a clear wick). R2/S2 and beyond reversed 54–61% of the time they were reached, against 47–50% for random levels.</div>`;
+}
+
 // Exact key levels on the price axis: previous day high/low, today's high/low,
 // and the nearest resting liquidity above and below.
 let levelLines = [];
@@ -603,13 +677,14 @@ function drawLevels() {
     lo = Math.min(lo, c[i].low);
   }
   const lines = [];
-  if (r.prevDay) lines.push([r.prevDay.high, 'PDH', '#ffd27a'], [r.prevDay.low, 'PDL', '#ffd27a']);
+  const daily = state.layers.daily && state.daily?.market === state.market ? state.daily : null;
+  if (r.prevDay && !daily) lines.push([r.prevDay.high, 'PDH', '#ffd27a'], [r.prevDay.low, 'PDL', '#ffd27a']);
   if (Number.isFinite(hi)) lines.push([hi, 'Day high', '#c4b5fd'], [lo, 'Day low', '#c4b5fd']);
   const above = r.pools.filter((p) => p.kind === 'EQH' && p.price > price).sort((a, b) => a.price - b.price)[0];
   const below = r.pools.filter((p) => p.kind === 'EQL' && p.price < price).sort((a, b) => b.price - a.price)[0];
   if (above) lines.push([above.price, 'Buy stops', '#7af0c6']);
   if (below) lines.push([below.price, 'Sell stops', '#ff9dc4']);
-  const used = [];
+  const used = daily ? [...daily.resistance, ...daily.support].map((l) => l.price) : [];
   for (const [p, title, color] of lines) {
     if (used.some((u) => Math.abs(u - p) < r.atr * 0.15)) continue; // no stacked labels
     used.push(p);
@@ -637,10 +712,11 @@ function drawWalls() {
 function renderHeader() {
   $('mtabs').innerHTML = state.cfg.markets.map((m) => {
     const b = state.bots[m.id];
-    const sig = b ? Object.values(b.tfs).flatMap((t) => t.signals || []).find((s) => s.status === 'pending' || s.status === 'open') : null;
+    const sig = b ? modePlays(b).flatMap(([, t]) => t.signals || []).find((s) => s.status === 'pending' || s.status === 'open') : null;
     return `<button type="button" data-m="${m.id}" aria-pressed="${!memeMode && m.id === state.market}">${esc(m.label)}<span class="p" id="mp-${m.id}">${fmt(state.prices[m.id])}</span>${sig ? `<span class="sig ${sig.dir}">${sig.dir === 'bull' ? 'BUY' : 'SELL'}</span>` : ''}</button>`;
   }).join('') + `<button type="button" data-m="meme" aria-pressed="${memeMode}">Crypto<span class="sig bull" id="mmTabBadge"></span></button>`;
-  $('tfs').innerHTML = TFS.map((t) => `<button type="button" data-tf="${t}" aria-pressed="${t === state.tf}">${TF[t].label}</button>`).join('');
+  $('modes').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === state.mode)));
+  $('tfs').innerHTML = TFS.filter(inMode).map((t) => `<button type="button" data-tf="${t}" aria-pressed="${t === state.tf}">${TF[t].label}</button>`).join('');
   $('views').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === state.view)));
   $('layers').innerHTML = LAYERS.map((l) => `<button type="button" data-layer="${l.id}" aria-pressed="${!!state.layers[l.id]}">${l.label}</button>`).join('');
   $('layers').hidden = $('bias').hidden = state.view === 'tv';
@@ -697,6 +773,24 @@ $('tfs').addEventListener('click', (e) => {
   const tf = e.target.closest('button')?.dataset.tf;
   if (tf) switchTo(state.market, tf);
 });
+function setMode(mode) {
+  if (mode === state.mode) return;
+  state.mode = mode;
+  store.set('mode', mode);
+  state.heroKey = '';
+  trackKey = '';
+  const tf = modeTf(state.market, mode);
+  if (tf === state.tf) renderHeader();
+  else switchTo(state.market, tf);
+  renderHero();
+  renderScore();
+  renderTrack();
+  renderGuide();
+}
+$('modes').addEventListener('click', (e) => {
+  const m = e.target.closest('button')?.dataset.mode;
+  if (m) setMode(m);
+});
 $('layers').addEventListener('click', (e) => {
   const id = e.target.closest('button')?.dataset.layer;
   if (!id) return;
@@ -710,6 +804,10 @@ $('layers').addEventListener('click', (e) => {
   if (id === 'signals' || id === 'past') drawMarkers();
   if (id === 'past') pushOverlay();
   if (id === 'levels') drawLevels();
+  if (id === 'daily') {
+    drawDaily();
+    drawLevels();
+  }
   pushOverlay();
 });
 
@@ -814,11 +912,52 @@ function queuePrice(market, p, t) {
 function candidates() {
   const b = state.bots[state.market];
   if (!b) return { list: [], ready: false };
-  const plays = Object.values(b.tfs).filter((t) => !t.pending);
+  const plays = modePlays(b).map(([, t]) => t).filter((t) => !t.pending);
   const order = (a, z) => (a.status === 'pending' ? 0 : 1) - (z.status === 'pending' ? 0 : 1) || z.signalTime - a.signalTime;
   const sig = plays.flatMap((t) => t.signals).sort(order);
   if (sig.length) return { list: sig, tradable: true, ready: true };
   return { list: plays.flatMap((t) => t.watch).sort(order), tradable: false, ready: plays.length > 0 };
+}
+
+// Wall-clock time h:m in a city today, as a Date in the viewer's own time.
+function cityTime(tz, h, m, base = new Date()) {
+  const f = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const parts = (d) => Object.fromEntries(f.formatToParts(d).map((x) => [x.type, x.value]));
+  const p = parts(base);
+  const guess = Date.UTC(+p.year, +p.month - 1, +p.day, h, m);
+  const q = parts(new Date(guess));
+  const off = Date.UTC(+q.year, +q.month - 1, +q.day, +q.hour % 24, +q.minute) - guess;
+  return new Date(guess - off);
+}
+// The scalp strategies' windows: London and New York mornings, 08:00-11:30 local.
+function scalpWindows() {
+  const now = new Date();
+  const hm = (d) => d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const w = [['London', 'Europe/London'], ['New York', 'America/New_York']].map(([name, tz]) => ({ name, from: cityTime(tz, 8, 0), to: cityTime(tz, 11, 30) }));
+  const weekend = [0, 6].includes(new Date(cityTime('America/New_York', 12, 0)).getUTCDay()) && [0, 6].includes(now.getDay());
+  const open = weekend ? null : w.find((x) => now >= x.from && now < x.to);
+  const next = weekend ? null : w.find((x) => now < x.from);
+  return { weekend, open: open?.name, until: open ? hm(open.to) : '', next: next ? `${next.name} at ${hm(next.from)}` : 'London tomorrow', label: w.map((x) => `${x.name} ${hm(x.from)}–${hm(x.to)}`).join(' · ') };
+}
+// Scalp mode's daily discipline: at most 3 scalps and done after 2 losses.
+function scalpDay() {
+  if (state.mode !== 'scalp') return '';
+  const plays = modePlays().filter(([, t]) => !t.pending);
+  if (!plays.length) return '';
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  const from = midnight.getTime() / 1000;
+  const closed = plays.flatMap(([, t]) => t.recent || []).filter((x) => x.active && x.status === 'closed' && x.signalTime >= from);
+  const live = plays.flatMap(([, t]) => t.signals || []).filter((x) => x.signalTime >= from);
+  const n = closed.length + live.length;
+  const losses = closed.filter((x) => x.r <= 0).length;
+  const r = closed.reduce((a, x) => a + x.r, 0);
+  const win = scalpWindows();
+  const [cls, msg] = losses >= 2 ? ['stop', 'Done for today: 2 losing scalps. Stopping here protects the account.']
+    : n >= 3 ? ['stop', '3 scalps today: done. Fewer trades, better trades.']
+      : win.weekend ? ['wait', 'Weekend: no scalp window.']
+        : win.open ? ['go', `${win.open} scalp window open until ${win.until}`] : ['wait', `Next scalp window: ${win.next}`];
+  return `<div class="scalp-day ${cls}"><div class="sd-top"><b>⚡ Scalp day</b><span class="mono">${n}/3 trades · ${losses}/2 losses · ${signed(r, 1)}R</span></div><div class="sd-msg">${esc(msg)}</div><div class="muted small">Scalp hours, your time: ${esc(win.label)}</div></div>`;
 }
 
 function renderHero() {
@@ -828,17 +967,25 @@ function renderHero() {
   const { list, tradable, ready } = candidates();
   const best = list[0];
   const k = basisOf();
-  const waits = Object.entries(b.tfs).flatMap(([tf, t]) => (t.pending ? [] : [
+  const plays = modePlays(b);
+  const day = scalpDay();
+  const waits = plays.flatMap(([tf, t]) => (t.pending ? [] : [
     ...t.areas.map((a) => sh(a, k)).map((a) => `<div class="wait ${a.dir}">${TF[tf].label} · ${a.dir === 'bull' ? 'BUY' : 'SELL'} AREA ${fmt(a.bottom)}–${fmt(a.top)}<span>${esc(a.kind)} retest · SL ${fmt(a.stop)} · TP ${fmt(a.target)}</span></div>`),
     ...t.triggers.map((g) => sh(g, k)).map((g) => `<div class="wait ${g.dir}">${TF[tf].label} · ${g.dir === 'bull' ? 'BUY above' : 'SELL below'} ${fmt(g.price)}<span>on a high-volume breakout at the London/NY open</span></div>`),
   ]));
-  const key = best ? `${sigId(best)}:${best.status}:${tradable}` : `none:${ready}:${waits.join('').length}:${Object.values(b.tfs).map((t) => (t.pending ? 'p' : 'r')).join('')}`;
+  const key = `${state.mode}:${day}:` + (best ? `${sigId(best)}:${best.status}:${tradable}` : `none:${ready}:${waits.join('').length}:${plays.map(([, t]) => (t.pending ? 'p' : 'r')).join('')}`);
   if (key === state.heroKey) return;
   state.heroKey = key;
-  if (!best) {
-    const testing = Object.entries(b.tfs).filter(([, t]) => t.pending).map(([tf]) => TF[tf].label);
+  if (!plays.length) {
     $('heroMeta').textContent = '';
-    el.innerHTML = `<div class="radar"></div><div class="center"><b>Scanning ${Object.keys(b.tfs).map((tf) => TF[tf].label).join(" · ")}</b></div>
+    const other = state.mode === 'scalp' ? 'Swing' : 'Scalp';
+    el.innerHTML = `<div class="center"><b>No ${state.mode} strategy for ${esc(mk().label)}</b></div><div class="center muted small">None of the ${state.mode === 'scalp' ? '5m/15m' : '1H/4H'} strategies passed the backtest for ${esc(mk().label)}, so Pulse does not give ${state.mode} signals here. Switch to <b>${other}</b> mode for its tested setups.</div>`;
+    return;
+  }
+  if (!best) {
+    const testing = plays.filter(([, t]) => t.pending).map(([tf]) => TF[tf].label);
+    $('heroMeta').textContent = '';
+    el.innerHTML = `${day}<div class="radar"></div><div class="center"><b>Scanning ${plays.map(([tf]) => TF[tf].label).join(" · ")}</b></div>
       <div class="center muted small">${testing.length ? `Backtesting ${testing.join(', ')} on real history. This takes a few minutes after a restart.` : 'No setup right now. Every closed candle is checked for a zone touch, a trap or a breakout, then verified with volume, liquidity and order flow.'}</div>
       ${waits.slice(0, 4).join('')}`;
     return;
@@ -848,7 +995,7 @@ function renderHero() {
   const risk = Math.abs(t.entry - t.stop);
   const okCount = t.factors.filter((f) => f.ok).length;
   $('heroMeta').textContent = `${TF[t.tf].label} · ${ago(t.signalTime + TF[t.tf].sec)}`;
-  el.innerHTML = `
+  el.innerHTML = `${day}
     <div class="sig-head">${ring(t.score, { size: 84, stroke: 8, label: 'score' })}
       <div><div style="display:flex;gap:6px;margin-bottom:6px"><span class="tag ${!tradable ? 'watch' : t.status === 'open' ? 'run' : ''}">${!tradable ? 'WATCH ONLY' : t.status === 'open' ? 'RUNNING' : 'NEW'}</span><span class="tag watch">${TF[t.tf].label}</span></div>
       <div class="dir ${t.dir}"><span class="arrow">${long ? '▲' : '▼'}</span>${long ? 'BUY' : 'SELL'}</div></div></div>
@@ -921,7 +1068,7 @@ function renderGuide() {
   }
   const k = basisOf();
   const price = state.prices[state.market] ?? state.candles[state.candles.length - 1]?.close;
-  const plays = Object.entries(b.tfs).filter(([, t]) => !t.pending);
+  const plays = modePlays(b).filter(([, t]) => !t.pending);
   const active = plays.flatMap(([, t]) => t.signals).sort((x, y) => y.signalTime - x.signalTime)[0];
   if (active && Number.isFinite(price)) {
     const t = sh(active, k);
@@ -955,8 +1102,12 @@ function renderGuide() {
     ...t.areas.map((a) => sh(a, k)).map((a) => ({ tf, dir: a.dir, text: `${a.dir === 'bull' ? 'BUY ZONE' : 'SELL ZONE'} ${fmt(a.bottom)}–${fmt(a.top)}`, at: (a.top + a.bottom) / 2 })),
     ...t.triggers.map((g) => sh(g, k)).map((g) => ({ tf, dir: g.dir, text: `${g.dir === 'bull' ? 'BUY above' : 'SELL below'} ${fmt(g.price)}`, at: g.price })),
   ]).concat(withZones([]).filter((a) => a.watch).map((a) => ({ tf: state.tf, src: a.src, dir: a.dir, text: `${a.strong ? 'STRONG ' : ''}${a.dir === 'bull' ? 'BUY' : 'SELL'} ZONE ${fmt(a.bottom)}–${fmt(a.top)}${a.plan ? ` · limit ${fmt(a.plan.entry)} SL ${fmt(a.plan.stop)} TP ${fmt(a.plan.target)}` : ''}`, at: a.plan ? a.plan.entry : (a.top + a.bottom) / 2 }))).filter((w) => Number.isFinite(price)).sort((x, y) => Math.abs(x.at - price) - Math.abs(y.at - price)).slice(0, 3);
-  setGuide(el, `<div class="gh"><span>Waiting for a setup</span><span class="gs">${esc(mk().label)}</span></div>
-    ${waits.length ? `<div class="muted">Next possible trades, nearest first:</div>${waits.map((w) => `<div class="wz ${w.dir}"><span>${w.src || TF[w.tf].label} · ${w.text}</span><span class="muted">${signed(w.at - price)}</span></div>`).join('')}` : '<div class="muted">No zone or breakout level nearby. A box appears here and on the chart the moment a verified setup forms.</div>'}`, 'guide');
+  const d = state.daily?.market === state.market && Number.isFinite(price) ? state.daily : null;
+  const up = d && [...d.resistance].sort((a, z) => a.price - z.price).find((l) => l.price > price);
+  const dn = d && [...d.support].sort((a, z) => z.price - a.price).find((l) => l.price < price);
+  const lv = d && (up || dn) ? `<div class="muted" style="margin-top:6px">Today's levels:</div>${[up, dn].filter(Boolean).map((l) => `<div class="wz ${l.side === 'res' ? 'bear' : 'bull'}"><span>${l.id} ${l.tier === 'decision' ? 'decision' : 'reaction zone'} ${fmt(l.price)}</span><span class="muted">${signed(l.price - price)}</span></div>`).join('')}` : '';
+  setGuide(el, `<div class="gh"><span>Waiting for a ${state.mode} setup</span><span class="gs">${esc(mk().label)}</span></div>
+    ${lv}${waits.length ? `<div class="muted">Next possible trades, nearest first:</div>${waits.map((w) => `<div class="wz ${w.dir}"><span>${w.src || TF[w.tf].label} · ${w.text}</span><span class="muted">${signed(w.at - price)}</span></div>`).join('')}` : '<div class="muted">No zone or breakout level nearby. A box appears here and on the chart the moment a verified setup forms.</div>'}`, 'guide');
 }
 
 function flashSignal(s) {
@@ -979,23 +1130,27 @@ function checkNewSignals() {
     if (prev.has(`${s.market}:${sigId(s)}`) || s.status !== 'pending') continue;
     const m = state.cfg.markets.find((x) => x.id === s.market);
     Object.assign(s, sh(s, basisOf(s.market)));
-    toast(`<b>New ${esc(m?.label || s.market)} ${TF[s.tf].label} setup:</b> ${s.dir === 'bull' ? 'BUY' : 'SELL'} · ${esc(stratName(s.strategy))} · entry ≈ ${fmt(s.entry)}`);
+    toast(`<b>${modeOf(s.tf) === 'scalp' ? '⚡ Scalp' : '📈 Swing'} · ${esc(m?.label || s.market)} ${TF[s.tf].label}:</b> ${s.dir === 'bull' ? 'BUY' : 'SELL'} · ${esc(stratName(s.strategy))} · entry ≈ ${fmt(s.entry)}`);
     beep();
-    if (s.market === state.market) flashSignal(s);
+    if (s.market === state.market && inMode(s.tf)) flashSignal(s);
     if ('Notification' in window && Notification.permission === 'granted') {
       try {
         new Notification(`${m?.label} ${s.dir === 'bull' ? 'BUY' : 'SELL'} · ${TF[s.tf].label}`, { body: `${stratName(s.strategy)} · entry ≈ ${fmt(s.entry)} · SL ${fmt(s.stop)} · TP ${fmt(s.target)}` });
       } catch { /* needs a service worker on some phones */ }
     }
-    if (s.market === state.market && s.tf !== state.tf) switchTo(s.market, s.tf); // jump to the timeframe that fired
+    if (s.market === state.market && s.tf !== state.tf && inMode(s.tf)) switchTo(s.market, s.tf); // jump to the timeframe that fired
   }
 }
 
 function renderScore() {
   const b = state.bots[state.market];
   if (!b) return;
-  $('scoreMeta').textContent = `${mk().label} · real history · re-tested every 12 hours`;
-  $('score').innerHTML = Object.entries(b.tfs).map(([tf, t]) => {
+  $('scoreMeta').textContent = `${mk().label} · ${state.mode} mode · real history · re-tested every 12 hours`;
+  if (!modePlays(b).length) {
+    $('score').innerHTML = `<div class="empty">No ${state.mode} strategy passed the backtest for ${esc(mk().label)}.</div>`;
+    return;
+  }
+  $('score').innerHTML = modePlays(b).map(([tf, t]) => {
     if (t.pending) return `<div class="sc"><div class="t">${TF[tf].label} · ${t.strategies.map(stratName).join(', ')}<span class="st off">${t.error ? 'ERROR' : 'TESTING'}</span></div><div class="n">${t.error ? esc(t.error) : 'Backtesting on real history…'}</div></div>`;
     return t.stats.map((s) => `<div class="sc" title="${esc(s.desc)}"><div class="t">${TF[tf].label} · ${esc(s.name)}<span class="st ${s.active ? 'on' : 'off'}">${s.active ? 'TRADING' : 'WATCH ONLY'}</span></div>
       ${s.gate != null ? `<div class="n">${s.gate ? `Quality filter: only setups with ${Math.round(s.gate * 8)}/8+ confluence` : 'No confluence filter (the filtered versions did worse)'}${s.all ? ` · without it: ${s.all.trades} trades, PF ${Number.isFinite(s.all.pf) ? s.all.pf.toFixed(2) : '∞'}` : ''}</div>` : ''}
@@ -1255,19 +1410,19 @@ let trackKey = '';
 function renderTrack() {
   const all = [];
   for (const [mid, b] of Object.entries(state.bots)) {
-    for (const t of Object.values(b?.tfs || {})) {
-      if (t.pending) continue;
+    for (const [tf, t] of Object.entries(b?.tfs || {})) {
+      if (t.pending || !inMode(tf)) continue;
       for (const x of t.recent) if (x.active && x.status === 'closed') all.push({ ...x, market: mid });
     }
   }
   const from = nowSec() - 30 * 86400;
   const list = all.filter((x) => x.exitTime >= from).sort((a, z) => a.exitTime - z.exitTime);
-  const key = `${list.length}:${list[list.length - 1]?.exitTime}`;
+  const key = `${state.mode}:${list.length}:${list[list.length - 1]?.exitTime}`;
   if (key === trackKey) return;
   trackKey = key;
   if (!list.length) {
     $('trackMeta').textContent = '';
-    $('track').innerHTML = `<div class="empty">${Object.keys(state.bots).length ? 'No closed trades from the proven strategies in the last 30 days.' : 'Loading the strategy results…'}</div>`;
+    $('track').innerHTML = `<div class="empty">${Object.keys(state.bots).length ? `No closed ${state.mode} trades from the proven strategies in the last 30 days.` : 'Loading the strategy results…'}</div>`;
     return;
   }
   let eq = 10000;
@@ -1282,7 +1437,7 @@ function renderTrack() {
   const totalR = list.reduce((a, x) => a + x.r, 0);
   const week = list.filter((x) => x.exitTime >= nowSec() - 7 * 86400);
   const weekR = week.reduce((a, x) => a + x.r, 0);
-  $('trackMeta').textContent = 'backtest replay of the last 30 days (not live calls) · proven strategies · both markets · $10,000 at 1% risk';
+  $('trackMeta').textContent = `${state.mode === 'scalp' ? '⚡ scalp' : '📈 swing'} strategies · backtest replay of the last 30 days (not live calls) · all markets · $10,000 at 1% risk`;
   $('track').innerHTML = `<div class="track-top">
     <div class="track-eq"><div class="big mono ${eq >= 10000 ? 'bull' : 'bear'}">${money(eq)}</div><div class="muted small">${signed((eq / 100 - 100))}% · ${signed(totalR, 1)}R</div></div>
     <div class="kpis"><div>${list.length}<span>trades</span></div><div>${pct(wins.length / list.length)}<span>won</span></div><div>${gl ? (gw / gl).toFixed(2) : '∞'}<span>profit factor</span></div><div class="${weekR >= 0 ? 'bull' : 'bear'}">${signed(weekR, 1)}R<span>last 7 days</span></div></div>
@@ -1520,7 +1675,10 @@ async function boot() {
     tapeDirty = false;
     renderPositions();
     renderGuide();
+    renderLevelsPanel();
   }, 500);
+  // A new UTC day: draw the new day's levels.
+  setInterval(() => { if (state.daily && Math.floor(Date.now() / 86400000) * 86400 !== state.daily.day) loadHtf(); }, 60000);
   setInterval(() => refreshFlow(), 400); // live book, delta and whales
   setInterval(loadDeepBook, 4000);
   setInterval(refreshPerpVolume, 3000);

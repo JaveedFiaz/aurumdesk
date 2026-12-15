@@ -480,7 +480,7 @@ export function createApp({
           adminToken: !!adminToken,
           tfs: PLAY_TFS,
           markets: markets.map((x) => ({
-            id: x.m.id, label: x.m.label, pair: x.m.pair, tv: x.m.tv, unit: x.m.unit, lot: x.m.lot,
+            id: x.m.id, label: x.m.label, pair: x.m.pair, tv: x.m.tv, unit: x.m.unit, lot: x.m.lot, round: x.m.round || 0,
             source: x.provider.label, flow: x.flow ? x.flow.label : null,
             // Binance symbol for the browser's live trade stream, when the flow feed is Binance.
             stream: x.flow && x.flow.name === 'binance' ? x.flow.symbol : null,

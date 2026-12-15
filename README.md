@@ -9,6 +9,8 @@ automatically so you can track performance.
 
 ## What it does
 
+- **Scalp and Swing modes.** A switch in the header. **⚡ Scalp** shows only the 5m/15m strategies, which trade the London and New York mornings, with a "scalp day" box: at most 3 scalps a day, done for the day after 2 losses, and the scalp windows in your own time. **📈 Swing** shows only the 1H/4H strategies. Signals, the setup panel, the scoreboard and the track record all follow the mode.
+- **Today's key levels.** At each day's open (00:00 UTC) the terminal draws up to three resistance (R1-R3) and three support (S1-S3) levels from 30 days of 1H/4H swings, the previous day and week highs and lows, and round numbers; they stay fixed all day. Tested at each open over a year of gold and two years of BTC: R1/S1 broke about as often as they held, so they are marked as **decision** levels (wait for a 1H close or a clear wick); R2/S2 and beyond reversed 54-61% of the time they were reached, against 47-50% for random levels at the same distance, so they are marked as **reaction zones**.
 - **Two markets, three timeframes.** Switch between Gold and Bitcoin, and between 1m, 5m and 15m. The other market's price and any live signal stay visible in its tab.
 - **Automatic trade boxes.** When a setup forms, a position box grows out from the entry candle: for a sell, red above (stop) and green below (target); for a buy, the reverse. Past trades stay on the chart with their result.
 - **Verified setups.** Each setup lists its confluence checks: higher-timeframe trend, structure, liquidity sweep, candle delta, cumulative delta, session and room to target (plus hedge-fund positioning for gold).
@@ -36,10 +38,12 @@ lost over 3 were removed ([full results](docs/backtest-results.md)):
 | Market | TF | Strategy | Target | Min. confluence | Trades (3 years) | PF | Total |
 |---|---|---|---|---|---|---|---|
 | Gold | 5m | Liquidity sweep (London/NY, with 1H trend) | 2R | 5/8 | 107 | 1.31 | +18.7R |
+| Gold | 5m | NY VWAP reclaim (with the 1H EMA 50 trend) · scalp | 2R | none | 183 (1 year, 43% won) | 1.26 | +27.2R |
 | Gold | 4h | VWAP 2-sigma snap-back | 5R | none | 97 (32% win) | 2.01 | +66.7R |
 | Gold | 4h | VWAP trend pullback | 3R | none | 49 (45% win) | 2.41 | +38.4R |
 | Bitcoin | 15m | Trap with trend | 2R | 5/8 | 74 | 1.69 | +26.3R |
 | Bitcoin | 15m | EMA trend pullback | 3R | 6/8 | 203 | 1.24 | +34.6R |
+| Bitcoin | 15m | VWAP reclaim, London/NY mornings · scalp | 3R | none | 462 (2 years, 34% won) | 1.26 | +79.0R |
 | Bitcoin | 1h | Trend breakout | 3R | none | 492 | 1.24 | +82.3R |
 | Bitcoin | 1h | Zone retest | 5R | none | 50 | 2.23 | +38.9R |
 | Bitcoin | 1h | Previous-day high/low rejection | 5R | none | 148 | 1.38 | +41.9R |
@@ -56,6 +60,12 @@ Bitcoin figures use the terminal's 0.02% cost per trade (CFD-like). At Binance
 futures taker fees (0.08%) the 15m strategies and the 1h trend breakout drop
 below the bar; the 1h zone retest and day high/low rejection and both 4h
 strategies still pass.
+
+The two VWAP-reclaim scalps were chosen on the first year of data and then
+checked on the second year, which they had not seen (gold: PF 1.30 then 1.33;
+BTC: 1.23 then 1.43). Pausing a strategy after a losing month was also tested
+and made results worse (the skipped trades were profitable), so strategies are
+not switched off for a bad recent stretch.
 
 The server re-tests every play every 12 hours. A play is traded only while,
 with the quality filter, it has 20+ trades, profit factor ≥ 1.15, an average of
