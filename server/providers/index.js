@@ -49,10 +49,13 @@ export function createProviders(env = process.env) {
   if (gold.demo) {
     const btc = scaled(createDemo(), 29, 'Demo data');
     const us30 = scaled(createDemo(), 21, 'Demo data');
-    return { providers: { gold, btc, us30 }, flowProviders: { gold, btc, us30: null } };
+    const silver = scaled(createDemo(), 0.011, 'Demo data');
+    return { providers: { gold, btc, us30, silver }, flowProviders: { gold, btc, us30: null, silver: null } };
   }
   const btc = createBinance({ base: env.BINANCE_BASE || undefined, symbol: env.BTC_SYMBOL || 'BTCUSDT' });
   // US30: Dow futures from Yahoo. No free order flow or order book exists for it.
   const us30 = createYahoo({ symbol: env.US30_SYMBOL || 'YM=F' });
-  return { providers: { gold, btc, us30 }, flowProviders: { gold: createFlowProvider(env, gold), btc, us30: null } };
+  // Silver: COMEX silver futures from Yahoo (2 years of 1H history); shown at spot XAG/USD prices.
+  const silver = createYahoo({ symbol: env.SILVER_SYMBOL || 'SI=F', label: 'Silver futures (SI)' });
+  return { providers: { gold, btc, us30, silver }, flowProviders: { gold: createFlowProvider(env, gold), btc, us30: null, silver: null } };
 }

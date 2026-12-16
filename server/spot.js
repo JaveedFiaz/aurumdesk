@@ -5,9 +5,10 @@
 // ("basis") and the browser shifts everything it draws onto spot prices.
 
 const URL_XAU = 'https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/XAU/USD';
+const URL_XAG = 'https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/XAG/USD';
 
 // Mid price from the feed's quotes: the median over its platforms and spread profiles.
-export function parseSpot(rows) {
+export function parseSpot(rows, decimals = 2) {
   const mids = [];
   for (const r of rows || []) {
     for (const p of r.spreadProfilePrices || []) {
@@ -17,10 +18,14 @@ export function parseSpot(rows) {
   }
   if (!mids.length) return null;
   mids.sort((a, b) => a - b);
-  return Math.round(mids[Math.floor(mids.length / 2)] * 100) / 100;
+  const k = 10 ** decimals;
+  return Math.round(mids[Math.floor(mids.length / 2)] * k) / k;
 }
 
-export function createSpotGold({ fetchImpl = (...a) => fetch(...a), pollMs = 1000, url = URL_XAU } = {}) {
+// Live spot silver (XAG/USD), same feed, three decimals.
+export const createSpotSilver = (opts = {}) => createSpotGold({ url: URL_XAG, decimals: 3, ...opts });
+
+export function createSpotGold({ fetchImpl = (...a) => fetch(...a), pollMs = 1000, url = URL_XAU, decimals = 2 } = {}) {
   let timer = null;
   let price = null;
   let at = 0;
@@ -34,7 +39,7 @@ export function createSpotGold({ fetchImpl = (...a) => fetch(...a), pollMs = 100
         try {
           const res = await fetchImpl(url, { signal: AbortSignal.timeout(5000), headers: { 'User-Agent': 'PulseScalper/1.0' } });
           if (!res.ok) throw new Error(`Swissquote ${res.status}`);
-          const p = parseSpot(await res.json());
+          const p = parseSpot(await res.json(), decimals);
           if (p != null) {
             fails = 0;
             at = Date.now();

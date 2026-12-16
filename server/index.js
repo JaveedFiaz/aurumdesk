@@ -15,7 +15,7 @@ import { MARKETS, PLAY_TFS } from '../shared/markets.js';
 import { DEFAULT_RULES } from '../shared/strategies.js';
 import { createNews } from './news.js';
 import { loadAndAnalyze, TAIL, HTF_TAIL } from './play.js';
-import { createSpotGold } from './spot.js';
+import { createSpotGold, createSpotSilver } from './spot.js';
 import { createGoldCandles } from './goldfeed.js';
 import { createMemeUniverse } from './memes.js';
 import { setBinanceBlocked } from './providers/binance.js';
@@ -102,6 +102,7 @@ export function createApp({
   autoStart = true,
   log = () => {},
   spot = null, // live spot price feed for gold (shown instead of PAXG)
+  spotSilver = null, // live spot silver (shown instead of silver futures)
   goldCandles = null, // real-time gold chart candles (perpetual or spot-built)
 }) {
   const clients = new Set();
@@ -343,6 +344,7 @@ export function createApp({
     cot = await cotSource.get().catch(() => null);
     news.start();
     spot?.start((s) => onSpot('gold', s));
+    spotSilver?.start((s) => onSpot('silver', s));
     startStream();
     for (const x of markets) loop(x);
     // Shortest histories first, so the 15m results appear quickly.
@@ -358,7 +360,8 @@ export function createApp({
     const id = `${x.m.id}:${tf}:${sg.strategy}:${sg.signalTime}`;
     if (feedList.some((f) => f.id === id)) return;
     const k = basis[x.m.id] ?? 0;
-    const r2 = (v) => Math.round((v + k) * 100) / 100;
+    const dp = x.m.id === 'silver' ? 1000 : 100;
+    const r2 = (v) => Math.round((v + k) * dp) / dp;
     const name = x.m.id === 'gold' ? 'Gold' : x.m.label;
     const entry = r2(sg.entry);
     const item = {
@@ -486,8 +489,8 @@ export function createApp({
             stream: x.flow && x.flow.name === 'binance' ? x.flow.symbol : null,
             // Candles and live data come straight from Binance in the browser when this is set.
             binance: x.provider.name === 'binance' ? x.provider.symbol : null,
-            spot: !!spot && x.m.id === 'gold',
-            spotSource: spot && x.m.id === 'gold' ? 'Swissquote spot XAU/USD' : null,
+            spot: (!!spot && x.m.id === 'gold') || (!!spotSilver && x.m.id === 'silver'),
+            spotSource: spot && x.m.id === 'gold' ? 'Swissquote spot XAU/USD' : spotSilver && x.m.id === 'silver' ? 'Swissquote spot XAG/USD' : null,
             goldChart: !!goldCandles && x.m.id === 'gold',
           })),
         });
@@ -548,6 +551,7 @@ export function createApp({
   server.on('close', () => {
     closed = true;
     spot?.stop();
+    spotSilver?.stop();
     stopStream();
     news.stop();
   });
@@ -587,6 +591,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     adminToken,
     workerEnv: { ...process.env },
     spot: providers.gold.demo || process.env.SPOT_GOLD === '0' ? null : createSpotGold(),
+    spotSilver: providers.gold.demo || process.env.SPOT_SILVER === '0' ? null : createSpotSilver(),
     goldCandles: providers.gold.demo || process.env.SPOT_GOLD === '0' ? null : createGoldCandles({ log: (msg) => console.log(`${stamp()} ${msg}`) }),
     log: (msg) => console.log(`${new Date().toISOString().slice(11, 19)} ${msg}`),
   }).listen(port, () => {
