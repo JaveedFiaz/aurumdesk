@@ -71,6 +71,31 @@ export const MARKETS = [
   },
 ];
 
+MARKETS.push({
+  id: 'silver',
+  label: 'Silver',
+  pair: 'XAG/USD',
+  symbol: 'SI=F',
+  tv: 'OANDA:XAGUSD',
+  unit: 'oz',
+  lot: 5000,
+  costBps: 4, // about 0.02 per oz round trip on a 42 silver price
+  round: 0.5,
+  closedWeekends: true,
+  // Silver futures, 1H and 4H, Jul 2024 - Nov 2026 (the 2 years Yahoo provides),
+  // 0.04% cost per trade: kept only combinations profitable in each third of the
+  // period with longs and shorts both profitable (docs/backtest-results.md).
+  //   1H volume surge go, 2R, 5/8: 98 trades, 44% won, PF 1.44
+  //   1H volume breakout, 2R: 64 trades, 44% won, PF 1.48
+  //   4H trend breakout, 1.5R, 4/8: 76 trades, 49% won, PF 1.37
+  // No 5m/15m strategy could be tested (only 60 days of 5m history exist), so
+  // silver has swing setups only.
+  plays: {
+    H1: { htf: 'H4', history: 11000, strategies: [{ id: 'surge_go', rr: 2, allHours: true, gate: 0.625 }, { id: 'vol_breakout', rr: 2, allHours: true, gate: 0 }] },
+    H4: { htf: 'D1', history: 2800, strategies: [{ id: 'donch_break', rr: 1.5, allHours: true, gate: 0.5 }] },
+  },
+});
+
 export const MARKET_BY_ID = Object.fromEntries(MARKETS.map((m) => [m.id, m]));
 export const PLAY_TFS = ['M1', 'M5', 'M15', 'H1', 'H4'];
 // Scalp mode: the fast plays (London/NY intraday). Swing mode: 1H and 4H.

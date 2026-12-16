@@ -49,6 +49,9 @@ lost over 3 were removed ([full results](docs/backtest-results.md)):
 | Bitcoin | 1h | Previous-day high/low rejection | 5R | none | 148 | 1.38 | +41.9R |
 | Bitcoin | 4h | VWAP trend pullback | 2R | none | 93 | 1.69 | +34.9R |
 | Bitcoin | 4h | Trend breakout | 5R | 5/8 | 54 | 1.69 | +26.4R |
+| Silver | 1h | Volume breakout | 2R | none | 67 (2.4 years, 43% won) | 1.45 | — |
+| Silver | 1h | Volume surge go | 2R | 5/8 | 101 (44% won) | 1.42 | — |
+| Silver | 4h | Trend breakout | 1.5R | 4/8 | 78 (51% won) | 1.53 | — |
 | US30 | 1h | Liquidity sweep + absorption (reversal after stops are taken) | 2R | 5/8 | 47 (2 years) | 1.64 | — |
 
 Gold 4h targets were checked at 1R to 5R on 3 years of PAXG and, separately, 2
@@ -130,6 +133,7 @@ backtests.
 | Gold price | Live spot XAU/USD from Swissquote's public quote feed, polled every second (set `SPOT_GOLD=0` to turn it off). The candles, order flow and signals come from PAXG/USDT, which the strategies were tested on, shifted by the live spot–PAXG gap so everything lines up with spot. |
 | Gold candles | PAXG/USDT on Binance by default. Set `PROVIDER=oanda` with a free OANDA practice key for spot XAU/USD, the same prices as TradingView's `OANDA:XAUUSD`. OANDA candles carry no buy/sell volume, so the order-flow checks are skipped and the gold 5m strategy (which requires them) stays idle on that feed. |
 | Bitcoin prices | BTC/USDT on Binance. |
+| Silver | COMEX silver futures (SI=F) from Yahoo Finance for candles (2 years of 1H), shown at live spot XAG/USD prices from Swissquote (the gap is tracked and applied, as for gold). No free order flow. Swing setups only: no 5m/15m strategy could be tested on 60 days of 5m history. |
 | US30 | Dow Jones futures (YM=F) from Yahoo Finance: 1h candles for 2 years, real volume, no key. No order book or order flow (that is paid CME data). Set `US30_SYMBOL` to change the symbol. |
 | Order flow, whales, order book | Binance trade stream and order book. For gold this is the PAXG market, shifted to line up with the price feed. |
 | Big players (gold) | CFTC Commitments of Traders, used as one confluence check. |
