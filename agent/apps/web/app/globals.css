@@ -1,30 +1,71 @@
 @import 'tailwindcss';
 
 @theme {
-  --color-ground: #0f1214;
-  --color-panel: #15191c;
-  --color-raised: #1d2327;
-  --color-line: #293036;
-  --color-ink: #e3e6e8;
-  --color-dim: #97a1a8;
-  --color-up: #45b384;
-  --color-down: #ea6a63;
-  --color-warn: #d6a546;
-  --font-sans: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
-  --font-mono: 'IBM Plex Mono', Consolas, monospace;
+  --color-ground: #060a16;
+  --color-panel: #0c1326;
+  --color-raised: #172140;
+  --color-line: #22305a;
+  --color-ink: #f3f6ff;
+  --color-dim: #a3b0d0;
+  --color-up: #34d886;
+  --color-down: #ff7a85;
+  --color-warn: #ffb547;
+  --color-blue: #2563eb;
+  --color-sky: #6cb8ff;
+  --color-violet: #a98bff;
+  --font-sans: 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Consolas, monospace;
+  --ease-soft: cubic-bezier(.2, .8, .2, 1);
 }
 
 @layer base {
   html { color-scheme: dark; background: var(--color-ground); }
-  body { @apply bg-ground text-ink font-sans text-sm antialiased; }
+  body {
+    @apply text-ink font-sans text-sm antialiased;
+    min-height: 100dvh;
+    background: radial-gradient(60rem 40rem at 85% -10%, #14307099, transparent), radial-gradient(50rem 36rem at 0% 100%, #2c1a6666, transparent), var(--color-ground);
+    background-attachment: fixed;
+  }
   button:not(:disabled) { cursor: pointer; }
-  :focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
+  input[type='radio'] { accent-color: var(--color-blue); }
+  :focus-visible { outline: 2px solid var(--color-sky); outline-offset: 2px; }
+  option { background: var(--color-panel); }
 }
 
 @layer components {
-  .btn { @apply inline-flex min-h-9 items-center justify-center rounded border border-line bg-raised px-3 font-medium whitespace-nowrap hover:border-dim disabled:opacity-50; }
-  .btn-stop { @apply border-down bg-down text-ground hover:border-ink; }
-  .field { @apply min-h-9 w-full rounded border border-line bg-ground px-2.5 text-ink aria-invalid:border-down; }
-  .panel { @apply rounded border border-line bg-panel; }
-  .panel-title { @apply border-b border-line px-4 py-2.5 text-sm font-semibold; }
+  .page-title { @apply text-2xl font-bold tracking-tight; }
+
+  .panel {
+    @apply rounded-2xl border border-line;
+    background: linear-gradient(160deg, #111b38, var(--color-panel) 55%);
+    box-shadow: inset 0 1px 0 #ffffff0d, 0 12px 32px -18px #000;
+  }
+  .panel-title { @apply flex min-h-14 items-center gap-x-2.5 gap-y-1 border-b border-line/60 px-5 py-2.5 text-base font-semibold; }
+
+  .btn {
+    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-white/10 bg-raised px-4.5 font-semibold whitespace-nowrap disabled:opacity-50 pointer-coarse:min-h-11;
+    box-shadow: inset 0 1px 0 #ffffff1f, 0 4px 12px -6px #000;
+    transition: transform .2s var(--ease-soft), filter .2s, box-shadow .2s;
+  }
+  .btn:not(:disabled):hover { filter: brightness(1.15); }
+  .btn:not(:disabled):active { transform: scale(.97); }
+  .btn-primary { background: linear-gradient(180deg, #2f6df0, #1d55d8); }
+  .btn-good { background: linear-gradient(180deg, #15843f, #106b33); }
+  .btn-bad { background: linear-gradient(180deg, #d32f3f, #b31f30); }
+  .btn-stop { background: linear-gradient(180deg, #e0283c, #bd142a); box-shadow: inset 0 1px 0 #ffffff33, 0 0 22px -4px #ff2d45aa; }
+
+  .icon-btn { @apply grid size-10 shrink-0 place-items-center rounded-full border border-line bg-raised/60 text-dim transition-colors hover:text-ink aria-pressed:border-transparent aria-pressed:bg-blue aria-pressed:text-ink pointer-coarse:size-11; }
+  .field { @apply min-h-10 w-full rounded-xl border border-line bg-ground/70 px-3 text-ink transition-colors hover:border-dim/60 aria-invalid:border-down pointer-coarse:min-h-11; }
+
+  /* A row of choices with one selected. */
+  .segments { @apply flex w-fit max-w-full gap-1 overflow-x-auto rounded-full border border-line bg-ground/60 p-1; }
+  .segments > button { @apply min-h-8 shrink-0 rounded-full px-2.5 font-medium text-dim transition-colors hover:text-ink aria-pressed:bg-blue aria-pressed:text-ink pointer-coarse:min-h-10; }
+
+  .badge { @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap; }
+  .glass { background: #0a1124cc; backdrop-filter: blur(18px) saturate(1.4); }
+  .empty { @apply px-5 py-8 text-center text-dim; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation: none !important; transition: none !important; }
 }

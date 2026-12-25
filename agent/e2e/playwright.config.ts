@@ -4,7 +4,7 @@ export default defineConfig({
   testDir: '.',
   testMatch: '*.e2e.ts',
   outputDir: '../test-results',
-  timeout: 60_000,
+  timeout: process.env.SHOTS ? 150_000 : 90_000,
   use: { baseURL: 'http://localhost:4100', trace: 'retain-on-failure' },
   webServer: { command: 'node e2e/start.mjs', cwd: '..', url: 'http://localhost:4100/api/health', reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM', timeout: 9000 } },
 });

@@ -1,6 +1,6 @@
 # Project status
 
-Updated 2026-12-25. Current state: **Phase 4, first part (chart pictures) built. Telegram can now be read with your own account; it needs a first sign-in by you.**
+Updated 2026-12-25. Current state: **The dashboard has its new design. Phase 4, first part (chart pictures) built. Telegram can now be read with your own account; it needs a first sign-in by you.**
 
 | Phase | State |
 |---|---|
@@ -12,12 +12,33 @@ Updated 2026-12-25. Current state: **Phase 4, first part (chart pictures) built.
 | 6. Risk engine | Not started (signal lifetime and blocked instruments are applied; the other limits are only stored) |
 | 7. Paper trading | Not started |
 | 8. Exness demo | Not started, depends on Exness (see below) |
-| 9. Final dashboard | Started: Overview, Signal feed, Approvals, Signal sources, Risk limits, System logs, Settings |
+| 9. Final dashboard | New design built for every page, with live charts. Account figures and real trades follow with Phases 7 and 8 |
 | 10. Reliability and deployment | Started: Docker, Windows scripts, restart recovery |
+
+## Dashboard redesign
+
+| Requirement | State |
+|---|---|
+| One dark design on every page, for desktop, tablet and phone | Done. Checked at 1440, 1100, 820 and 390 pixels |
+| Live candles: gold, silver and euro from OANDA, Bitcoin from Bitstamp, through TradingView's official chart | Done. Needs internet on the PC |
+| Candle length, line or candles, moving average, full screen | Done |
+| Approve or reject a trade from the Overview | Done for complete signals. Corrections and updates open the Approvals page |
+| Positions, Trade history and Performance | Done, from the database. Empty until paper trading exists (Phase 7) |
+| Exness demo status always visible | Done. Shows "Not connected" until Phase 8 |
+| Balance, equity and profit | Empty until an account is connected. No example figures are shown |
+| The running Exness trade drawn on the chart | Not possible in TradingView's free chart, because other programs cannot draw in it. Needs a chart fed with Exness prices (Phase 8) |
+
+The chart is for viewing only. TradingView does not let the agent read its prices, so they are never used for a trade. The browser asks TradingView for the chart, so TradingView sees the PC's internet address and the chosen market, but nothing about signals or the account.
+
+| Check | Result |
+|---|---|
+| API, engine and database tests | 259 passed |
+| Browser test, with the new pages and all sizes, using a stand-in for the chart | 1 passed |
+| The real OANDA gold chart inside the dashboard | Shown |
 
 ## Phase 4, first part: chart pictures
 
-A picture from Telegram, or one chosen in **Signal feed > Chart picture**, is read on this PC. No AI key is needed and nothing is sent out.
+A picture from Telegram, or one chosen in **Live signals > Chart picture**, is read on this PC. No AI key is needed and nothing is sent out.
 
 | Requirement | State |
 |---|---|
@@ -67,7 +88,7 @@ Chosen by the owner, because the channel owner cannot be asked to add a bot.
 
 ## Phase 2: signal engine
 
-A message is stored unchanged, read, checked and shown in the Signal feed. Messages come from Telegram or from **Signal feed > Test a message**.
+A message is stored unchanged, read, checked and shown in the Live signals. Messages come from Telegram or from **Live signals > Test a message**.
 
 | Situation | What happens |
 |---|---|
@@ -113,7 +134,7 @@ The channel posts plans as chart pictures, for example: "Long above 48,050 / 48,
 | Read the picture: instrument, timeframe, both sides, entry, stop and target from the drawn boxes and price labels | Done |
 | Keep a plan as "waiting". Trigger one side only after a break, a candle close ("cc", confirmed by the owner) and a retest | 6 and 7. The order proposed to the owner: a candle closes beyond the level, price returns to it, then enter. To be confirmed before it is built |
 | **Wider stop on BTCUSD: 350 points from the entry by default** (confirmed by the owner, range 300 to 400, 1 point taken as 1 dollar), instead of the chart's stop (58 on this chart). The original stop stays in the history | 6 |
-| **Stop on gold (XAUUSD): 8 to 10 dollars from the entry** (stated by the owner). Default 9, the middle, adjustable in Risk limits | 6 |
+| **Stop on gold (XAUUSD): 8 to 10 dollars from the entry** (stated by the owner). Default 9, the middle, adjustable in Risk management | 6 |
 | Stop distance for other instruments | 6. Not decided yet. Without one, the signal needs approval |
 | A wider stop means a smaller position, so the money at risk stays within the limits | 6 |
 

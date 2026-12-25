@@ -11,10 +11,10 @@ export default function SignalsPage() {
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-lg font-semibold">Signal feed</h1>
-        <div className="flex gap-1" role="group" aria-label="Show">
+        <h1 className="page-title">Live signals</h1>
+        <div className="segments" role="group" aria-label="Show">
           {(['signals', 'messages'] as const).map((v) => (
-            <button key={v} aria-pressed={view === v} onClick={() => setView(v)} className="rounded px-3 py-2 text-dim hover:text-ink aria-pressed:bg-raised aria-pressed:text-ink">{v === 'signals' ? 'Signals' : 'All messages'}</button>
+            <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>{v === 'signals' ? 'Signals' : 'All messages'}</button>
           ))}
         </div>
       </div>
@@ -40,13 +40,13 @@ function TestMessage() {
     } catch (x) { setError(errorText(x)); }
   }
   return (
-    <form onSubmit={submit} className="panel mt-4 p-4">
+    <form onSubmit={submit} className="panel mt-5 p-5">
       <label htmlFor="test-message" className="font-semibold">Test a message</label>
       <p className="text-dim">Paste a signal or choose a chart picture to see how it is read. Tests are marked and never mixed with real signals.</p>
       <textarea id="test-message" className="field mt-3 max-w-3xl py-2" rows={3} maxLength={4096} required={!picture} value={text} onChange={(e) => setText(e.target.value)} placeholder="Gold buy now 4320 SL 4315 TP 4330" />
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <label>Chart picture<input type="file" accept="image/jpeg,image/png,image/webp" className="mt-1 block text-dim file:mr-3 file:min-h-9 file:cursor-pointer file:rounded file:border file:border-solid file:border-line file:bg-raised file:px-3 file:text-ink" onChange={(e) => setPicture(e.target.files?.[0] ?? null)} /></label>
-        <button className="btn">Read message</button>
+        <label>Chart picture<input type="file" accept="image/jpeg,image/png,image/webp" className="mt-1 block text-dim file:mr-3 file:min-h-10 file:cursor-pointer file:rounded-full file:border file:border-solid file:border-line file:bg-raised file:px-4 file:text-ink" onChange={(e) => setPicture(e.target.files?.[0] ?? null)} /></label>
+        <button className="btn btn-primary">Read message</button>
         {error && <p role="alert" className="text-down">{error}</p>}
         {!error && id && <p role="status">{sent?.events ? <Reading m={sent} /> : 'Reading…'}</p>}
       </div>
@@ -65,9 +65,9 @@ function Reading({ m }: { m: Message }) {
 function Messages() {
   const { data, error } = useLive<{ messages: Message[] }>('/messages');
   return (
-    <section className="panel mt-4" aria-label="Messages">
+    <section className="panel mt-4 overflow-hidden" aria-label="Messages">
       {error && <p role="alert" className="px-4 py-3 text-down">{error}</p>}
-      {data?.messages.length === 0 && <p className="px-4 py-6 text-dim">No messages yet. Connect one in Signal sources.</p>}
+      {data?.messages.length === 0 && <p className="empty">No messages yet. Connect one in Signal sources.</p>}
       <ul className="divide-y divide-line">
         {data?.messages.map((m) => (
           <li key={m.id} className="grid gap-x-6 gap-y-2 px-4 py-3 lg:grid-cols-[9rem_1fr_1fr]">
@@ -92,29 +92,29 @@ function Feed() {
   const filtered = Object.values(filter).some(Boolean);
 
   return (
-    <section className="panel mt-4" aria-label="Signals">
-      <div className="grid grid-cols-2 gap-3 border-b border-line p-4 lg:grid-cols-4">
+    <section className="panel mt-4 overflow-hidden" aria-label="Signals">
+      <div className="grid grid-cols-2 gap-3 border-b border-line/60 p-5 lg:grid-cols-4">
         <label>Source<select className="field mt-1" value={filter.source} onChange={set('source')}><option value="">All</option>{SOURCES.filter((s) => s !== 'WHATSAPP').map((s) => <option key={s} value={s}>{SOURCE_LABEL[s]}</option>)}</select></label>
         <label>Instrument<input className="field mt-1 uppercase placeholder:normal-case" value={filter.instrument} onChange={set('instrument')} placeholder="All" spellCheck={false} /></label>
         <label>Direction<select className="field mt-1" value={filter.direction} onChange={set('direction')}><option value="">All</option><option value="BUY">Buy</option><option value="SELL">Sell</option></select></label>
         <label>Status<select className="field mt-1" value={filter.status} onChange={set('status')}><option value="">All</option>{SIGNAL_STATUSES.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}</select></label>
       </div>
       {error && <p role="alert" className="px-4 py-3 text-down">{error}</p>}
-      {data?.signals.length === 0 && <p className="px-4 py-6 text-dim">{filtered ? 'No signals match these filters.' : 'No signals yet. Test one above, or connect Telegram in Signal sources.'}</p>}
+      {data?.signals.length === 0 && <p className="empty">{filtered ? 'No signals match these filters.' : 'No signals yet. Test one above, or connect Telegram in Signal sources.'}</p>}
       {!!data?.signals.length && (
         <div className="overflow-x-auto">
           <table className="w-full text-left">
-            <thead className="text-dim"><tr className="[&>th]:px-4 [&>th]:py-2 [&>th]:font-normal"><th>Time</th><th>Source</th><th>Trade</th><th>Entry</th><th>Stop</th><th>Target</th><th title="How sure the reading is. Not a chance of winning.">Reading</th><th>Status</th></tr></thead>
+            <thead className="text-dim"><tr className="[&>th]:px-5 [&>th]:py-2.5 [&>th]:font-normal"><th>Time</th><th>Source</th><th>Trade</th><th>Entry</th><th>Stop</th><th>Target</th><th title="How sure the reading is. Not a chance of winning.">Reading</th><th>Status</th></tr></thead>
             <tbody>
               {data.signals.map((s) => (
                 <Fragment key={s.id}>
-                  <tr className="cursor-pointer border-t border-line tabular-nums hover:bg-raised [&>td]:px-4 [&>td]:py-2.5" onClick={() => setOpen(open === s.id ? null : s.id)}>
+                  <tr className="cursor-pointer border-t border-line/60 tabular-nums transition-colors hover:bg-raised/50 [&>td]:px-5 [&>td]:py-3" onClick={() => setOpen(open === s.id ? null : s.id)}>
                     <td className="whitespace-nowrap text-dim">{time(s.signalledAt)}</td><td><Origin s={s} /></td>
                     <td><button aria-expanded={open === s.id} className="hover:underline"><Trade s={s} /></button></td>
                     <td className="whitespace-nowrap">{entryText(s)}</td><td>{s.stopLoss ?? 'none'}</td><td>{s.takeProfit.join(', ') || 'none'}</td>
                     <td>{Math.round(s.confidence * 100)}%</td><td><Status status={s.status} /></td>
                   </tr>
-                  {open === s.id && <tr><td colSpan={8} className="bg-raised/50 p-4"><Detail s={s} /></td></tr>}
+                  {open === s.id && <tr><td colSpan={8} className="bg-ground/40 p-5"><Detail s={s} /></td></tr>}
                 </Fragment>
               ))}
             </tbody>

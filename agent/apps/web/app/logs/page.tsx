@@ -46,7 +46,7 @@ export default function LogsPage() {
   const title = (s: string) => s === 'AI' ? s : s[0] + s.slice(1).toLowerCase();
   return (
     <>
-      <h1 className="text-lg font-semibold">System logs</h1>
+      <h1 className="page-title">System logs</h1>
       <div className="mt-4 flex flex-wrap gap-3">
         <select aria-label="Level" className="field w-auto" value={level} onChange={(e) => setLevel(e.target.value)}>
           <option value="">All levels</option>
@@ -58,7 +58,7 @@ export default function LogsPage() {
         </select>
       </div>
       {error && <p role="alert" className="mt-3 text-down">{error}</p>}
-      <section className="panel mt-4" aria-label="Log entries">
+      <section className="panel mt-4 overflow-hidden" aria-label="Log entries">
         {logs === null ? <p className="p-4 text-dim">Loading…</p> : logs.length ? <LogList logs={logs} details /> : <p className="p-4 text-dim">Nothing recorded for this filter.</p>}
       </section>
       {more && <button className="btn mt-4" onClick={loadOlder}>Load older entries</button>}

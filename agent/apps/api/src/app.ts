@@ -56,6 +56,8 @@ export async function buildApp({ config, db, bus, executionAvailable = false, lo
         scriptSrc: ["'self'", ...(config.WEB_DIR ? inlineScriptHashes(config.WEB_DIR) : [])],
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:'],
+        // The price chart. It runs in its own frame and cannot reach this page.
+        frameSrc: ['https://www.tradingview-widget.com'],
         objectSrc: ["'none'"],
         baseUri: ["'none'"],
         formAction: ["'self'"],
@@ -65,7 +67,8 @@ export async function buildApp({ config, db, bus, executionAvailable = false, lo
     hsts: config.COOKIE_SECURE,
   });
   await app.register(cookie);
-  await app.register(rateLimit, { max: 600, timeWindow: '1 minute' });
+  // The dashboard's own files do not count, or opening pages quickly would block the controls.
+  await app.register(rateLimit, { max: 600, timeWindow: '1 minute', allowList: (req) => !req.url.startsWith('/api/') });
   await app.register(websocket, { options: { maxPayload: 4096 } });
 
   app.addHook('onRequest', async (req) => {

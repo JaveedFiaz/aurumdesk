@@ -23,7 +23,7 @@ Browser <--HTTP + WebSocket--> API --> PostgreSQL (source of truth)
 | `apps/api/src/signals` | Signal engine: `rules.ts` and `ai.ts` read, `validate.ts` checks, `engine.ts` matches, stores and decides |
 | `apps/api/src/telegram` | Telegram: `api.ts` calls the Bot API, `reader.ts` runs in the worker and stores messages. `account.ts` is the owner's own account, with reading functions only, and `account-reader.ts` asks for the one chosen chat |
 | `apps/api/src/chart` | Chart pictures: `geometry.ts` finds boxes and the price scale, `ocr.ts` reads text, `read.ts` combines them, `signal.ts` turns them into events |
-| `apps/web` | Next.js dashboard, exported as static files and served by the API |
+| `apps/web` | Next.js dashboard, exported as static files and served by the API. Colours, buttons and panels are defined once in `app/globals.css` and `components/ui.tsx` |
 | `services/media` | Python speech and chart analysis, added in Phase 4 |
 | `scripts`, `e2e` | Windows scripts, browser test |
 
@@ -40,3 +40,7 @@ Browser <--HTTP + WebSocket--> API --> PostgreSQL (source of truth)
 - **This PC only.** The port is bound to 127.0.0.1. Requests with an unknown host or origin are refused.
 - **PostgreSQL decides, Redis helps.** Controls such as the emergency stop work while Redis is down.
 - **Missing is not zero.** Account figures are empty until an account exists.
+
+## Price chart
+
+The Overview shows TradingView's official chart in a sandboxed frame. `https://www.tradingview-widget.com` is the only outside address the content security policy allows in a frame. The dashboard cannot read prices from it, and the agent must take prices for trading from the broker.

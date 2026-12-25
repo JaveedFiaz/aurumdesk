@@ -169,6 +169,36 @@ describe('settings and controls', () => {
   });
 });
 
+describe('request limit', () => {
+  it('counts calls to the agent, not the files of the dashboard', async () => {
+    const { app } = await start();
+    const get = (url: string) => app.inject({ url, headers: { host: 'localhost:4000' } });
+    expect((await get('/logo.svg')).headers['x-ratelimit-limit']).toBeUndefined();
+    expect((await get('/api/auth/session')).headers['x-ratelimit-limit']).toBe('600');
+  });
+});
+
+describe('positions', () => {
+  it('lists open and closed paper trades apart, and never demo trades', async () => {
+    const { app, db } = await start();
+    expect((await client(app)('GET', '/api/positions?state=open')).status).toBe(401);
+    const { api } = await ownerClient(app);
+    expect((await api('GET', '/api/positions?state=open')).body).toEqual({ positions: [] });
+    expect((await api('GET', '/api/positions')).status).toBe(400);
+    const id = (await db.query("INSERT INTO instruments (broker, symbol) VALUES ('test','XAUUSD') RETURNING id")).rows[0].id;
+    const add = (env: string, open: number, pnl: number, closed: string | null) => db.query(
+      `INSERT INTO positions (environment, instrument_id, direction, volume_opened, volume_open, entry_price, stop_loss, take_profit, realized_pnl, opened_at, closed_at)
+       VALUES ($1,$2,'BUY',0.02,$3,4320,4311,'{4335,4340}',$4,'2026-01-01T10:00:00Z',$5)`, [env, id, open, pnl, closed]);
+    await add('PAPER', 0.02, 0, null);
+    await add('PAPER', 0, 12.5, '2026-01-01T11:00:00Z');
+    await add('PAPER', 0, -3, '2026-01-01T12:00:00Z');
+    await add('DEMO', 0.02, 0, null);
+    expect((await api('GET', '/api/positions?state=open')).body.positions).toMatchObject([
+      { environment: 'PAPER', symbol: 'XAUUSD', direction: 'BUY', volumeOpen: 0.02, entryPrice: 4320, stopLoss: 4311, takeProfit: [4335, 4340], closedAt: null }]);
+    expect((await api('GET', '/api/positions?state=closed')).body.positions.map((p: { realizedPnl: number }) => p.realizedPnl)).toEqual([-3, 12.5]);
+  });
+});
+
 describe('live updates', () => {
   it('streams changes to signed-in dashboards only', async () => {
     const { app } = await start();

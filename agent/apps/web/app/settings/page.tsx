@@ -22,30 +22,32 @@ export default function SettingsPage() {
 
   return (
     <>
-      <h1 className="text-lg font-semibold">Settings</h1>
-      <fieldset className="panel mt-4 max-w-3xl" disabled={user.role !== 'OWNER'}>
+      <h1 className="page-title">Settings</h1>
+      <div className="mt-5 grid items-start gap-4 2xl:grid-cols-2">
+      <fieldset className="panel min-w-0" disabled={user.role !== 'OWNER'}>
         <legend className="sr-only">Trading mode</legend>
         <h2 className="panel-title">Trading mode</h2>
         <div className="divide-y divide-line">
           {MODES.map((m) => (
-            <label key={m.id} className="flex cursor-pointer gap-3 px-4 py-3">
-              <input type="radio" name="mode" className="mt-1 accent-ink" checked={mode === m.id} onChange={() => choose(m.id)} />
+            <label key={m.id} className="flex cursor-pointer gap-3 px-5 py-4">
+              <input type="radio" name="mode" className="mt-1" checked={mode === m.id} onChange={() => choose(m.id)} />
               <span><span className="font-medium">{m.label}</span><span className="block text-dim">{m.text}</span></span>
             </label>
           ))}
-          <div className="px-4 py-3 pl-11 text-dim"><span className="font-medium">Live trading</span><span className="block">Not available. This software has no path to a real-money account.</span></div>
+          <div className="px-5 py-4 pl-12 text-dim"><span className="font-medium">Live trading</span><span className="block">Not available. This software has no path to a real-money account.</span></div>
         </div>
         {error && <p role="alert" className="border-t border-line px-4 py-3 text-down">{error}</p>}
       </fieldset>
       <AiPanel />
-      <section className="panel mt-4 max-w-3xl">
+      <section className="panel">
         <h2 className="panel-title">Connections</h2>
         <ul className="divide-y divide-line">
           {overview!.components.filter((c) => c.state === 'NOT_CONFIGURED').map((c) => (
-            <li key={c.id} className="flex justify-between gap-4 px-4 py-2.5"><span>{c.label}</span><span className="text-dim">{c.detail}</span></li>
+            <li key={c.id} className="flex justify-between gap-4 px-5 py-3"><span>{c.label}</span><span className="text-dim">{c.detail}</span></li>
           ))}
         </ul>
       </section>
+      </div>
     </>
   );
 }

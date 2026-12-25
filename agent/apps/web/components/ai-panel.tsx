@@ -26,9 +26,9 @@ export function AiPanel() {
   }
 
   return (
-    <section className="panel mt-4 max-w-3xl">
+    <section className="panel">
       <h2 className="panel-title">AI reader <span className="font-normal text-dim">{saved ? (saved.enabled ? 'On' : 'Off') : ''}</span></h2>
-      <form className="space-y-4 p-4" onSubmit={(e) => { e.preventDefault(); void save(true, key || undefined, 'The key works. The AI reader is on.'); }}>
+      <form className="space-y-4 p-5" onSubmit={(e) => { e.preventDefault(); void save(true, key || undefined, 'The key works. The AI reader is on.'); }}>
         <p className="max-w-prose text-dim">Built-in rules read ordinary signals. The AI reads only what the rules cannot, such as other languages or a chart whose prices were not all found. Those messages and pictures are then sent to Anthropic, which charges your API account for each one. The AI never places orders.</p>
         <fieldset disabled={user.role !== 'OWNER' || busy || !saved} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -42,7 +42,7 @@ export function AiPanel() {
             </label>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button className="btn" disabled={!key && !saved?.hasKey}>{busy ? 'Checking…' : saved?.enabled ? 'Check and save' : 'Check and turn on'}</button>
+            <button className="btn btn-primary" disabled={!key && !saved?.hasKey}>{busy ? 'Checking…' : saved?.enabled ? 'Check and save' : 'Check and turn on'}</button>
             {saved?.enabled && <button type="button" className="btn" onClick={() => save(false, undefined, 'The AI reader is off.')}>Turn off</button>}
             {saved?.hasKey && <button type="button" className="btn" onClick={() => save(false, null, 'The key was deleted and the AI reader is off.')}>Delete key</button>}
           </div>

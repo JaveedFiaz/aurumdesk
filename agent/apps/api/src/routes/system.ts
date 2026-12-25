@@ -1,4 +1,4 @@
-import { LOG_CATEGORIES, LOG_LEVELS, riskConfigSchema, type Overview } from '@agent/shared';
+import { LOG_CATEGORIES, LOG_LEVELS, riskConfigSchema, type Overview, type Position } from '@agent/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { listAudit } from '../audit.js';
@@ -52,6 +52,19 @@ export function systemRoutes(app: FastifyInstance, d: { db: Db; bus: Bus; settin
       components: [...infrastructure, ...integrations],
       recent,
     };
+  });
+
+  // Paper only, like the totals in the overview.
+  app.get('/api/positions', viewer, async (req) => {
+    const { state } = z.object({ state: z.enum(['open', 'closed']) }).parse(req.query);
+    const { rows } = await d.db.query<Position>(
+      `SELECT p.id, p.environment, i.symbol, p.direction, p.volume_opened::float8 AS "volumeOpened", p.volume_open::float8 AS "volumeOpen",
+              p.entry_price::float8 AS "entryPrice", p.stop_loss::float8 AS "stopLoss", p.take_profit::float8[] AS "takeProfit",
+              p.realized_pnl::float8 AS "realizedPnl", p.opened_at AS "openedAt", p.closed_at AS "closedAt"
+       FROM positions p JOIN instruments i ON i.id = p.instrument_id
+       WHERE p.environment = 'PAPER' AND (p.closed_at IS NULL) = $1
+       ORDER BY coalesce(p.closed_at, p.opened_at) DESC, p.id LIMIT 500`, [state === 'open']);
+    return { positions: rows };
   });
 
   app.get('/api/logs', viewer, async (req) => ({ logs: await listAudit(d.db, logQuery.parse(req.query)) }));

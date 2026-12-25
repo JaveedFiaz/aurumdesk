@@ -24,8 +24,8 @@ export function SignIn({ needsSetup, onDone }: { needsSetup: boolean; onDone: (u
 
   return (
     <main className="grid min-h-dvh place-items-center p-6">
-      <form onSubmit={submit} className="w-full max-w-sm">
-        <h1 className="text-xl font-semibold">{needsSetup ? 'Create the owner account' : 'Sign in to AurumDesk Agent'}</h1>
+      <form onSubmit={submit} className="panel w-full max-w-md p-7 sm:p-9">
+        <h1 className="text-2xl font-bold tracking-tight">{needsSetup ? 'Create the owner account' : 'Sign in to AurumDesk Agent'}</h1>
         {needsSetup && <p className="mt-2 text-dim">This account controls the agent on this computer. Use a new password, not your Exness one.</p>}
         <label className="mt-6 block">
           <span className="mb-1.5 block text-dim">Username</span>
@@ -42,7 +42,7 @@ export function SignIn({ needsSetup, onDone }: { needsSetup: boolean; onDone: (u
           </label>
         )}
         <p role="alert" className="mt-4 min-h-5 text-down">{error}</p>
-        <button className="btn mt-2 w-full" disabled={busy}>{busy ? 'Please wait…' : needsSetup ? 'Create account' : 'Sign in'}</button>
+        <button className="btn btn-primary mt-2 min-h-11 w-full" disabled={busy}>{busy ? 'Please wait…' : needsSetup ? 'Create account' : 'Sign in'}</button>
       </form>
     </main>
   );

@@ -69,4 +69,4 @@ WhatsApp, share it to Saved Messages or your bot, whichever the agent reads. The
 
 ## Check it
 
-Send a test, then look at **Signal feed > All messages**.
+Send a test, then look at **Live signals > All messages**.

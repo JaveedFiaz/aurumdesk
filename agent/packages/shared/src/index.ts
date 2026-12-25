@@ -112,6 +112,22 @@ export interface Overview {
   recent: LogEntry[];
 }
 
+/** A paper or demo trade, as stored. Prices and results come only from the engine that executed it. */
+export interface Position {
+  id: string;
+  environment: 'PAPER' | 'DEMO';
+  symbol: string;
+  direction: 'BUY' | 'SELL';
+  volumeOpened: number;
+  volumeOpen: number;
+  entryPrice: number;
+  stopLoss: number | null;
+  takeProfit: number[];
+  realizedPnl: number;
+  openedAt: string;
+  closedAt: string | null;
+}
+
 export interface SessionUser {
   id: string;
   username: string;

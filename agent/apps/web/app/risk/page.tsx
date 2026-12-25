@@ -1,6 +1,8 @@
 'use client';
 import type { RiskConfig, SystemSettings } from '@agent/shared';
+import { ShieldCheck } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { RiskSummary } from '../../components/risk-summary';
 import { useAgent } from '../../components/session';
 import { api, ApiError, errorText } from '../../lib/api';
 
@@ -45,28 +47,31 @@ export default function RiskPage() {
 
   return (
     <>
-      <h1 className="text-lg font-semibold">Risk limits</h1>
+      <h1 className="page-title">Risk management</h1>
       <p className="mt-1 max-w-prose text-dim">Signal lifetimes and blocked instruments apply now. The other limits apply once trading exists. A signal without a stop loss, or a duplicate, is always rejected and cannot be allowed here.</p>
+      <div className="mt-5 grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_23rem]">
       {/* Remounts when limits change elsewhere, so the form never shows old values. */}
-      <form key={JSON.stringify(risk)} onSubmit={submit} className="panel mt-4 max-w-3xl">
-        <div className="divide-y divide-line">
+      <form key={JSON.stringify(risk)} onSubmit={submit} className="panel">
+        <div className="divide-y divide-line/60">
           {FIELDS.map((x) => (
             <Row key={x.key} id={x.key} label={x.label} help={x.help} issue={issues[x.key]}>
               <input id={x.key} name={x.key} type="number" inputMode="decimal" min={x.step} max={x.max} step={x.step} required readOnly={readOnly}
-                defaultValue={risk[x.key]} aria-invalid={!!issues[x.key]} aria-describedby={`${x.key}-help`} className="field w-28 text-right font-mono" />
+                defaultValue={risk[x.key]} aria-invalid={!!issues[x.key]} aria-describedby={`${x.key}-help`} className="field w-28 text-right tabular-nums" />
               <span className="text-dim">{x.unit}</span>
             </Row>
           ))}
           <Row id="blockedInstruments" label="Blocked instruments" help="Broker symbols never to trade, such as BTCUSD. Leave empty to allow all." issue={issues.blockedInstruments}>
             <input id="blockedInstruments" name="blockedInstruments" readOnly={readOnly} defaultValue={risk.blockedInstruments.join(', ')}
-              aria-invalid={!!issues.blockedInstruments} aria-describedby="blockedInstruments-help" className="field font-mono" />
+              aria-invalid={!!issues.blockedInstruments} aria-describedby="blockedInstruments-help" className="field" />
           </Row>
         </div>
-        <div className="flex flex-wrap items-center gap-4 border-t border-line px-4 py-3">
-          {readOnly ? <p className="text-dim">Only the owner can change these limits.</p> : <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save limits'}</button>}
+        <div className="flex flex-wrap items-center gap-4 border-t border-line/60 px-5 py-4">
+          {readOnly ? <p className="text-dim">Only the owner can change these limits.</p> : <button className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save limits'}</button>}
           {status && !status.ok && <p role="alert" className="text-down">{status.text}</p>}
         </div>
       </form>
+      <section className="panel" aria-label="Limits in force"><h2 className="panel-title"><ShieldCheck aria-hidden className="size-5 text-sky" />In force now</h2><RiskSummary /></section>
+      </div>
       <p role="status" className="mt-3 min-h-5 text-up">{status?.ok && status.text}</p>
     </>
   );
@@ -74,7 +79,7 @@ export default function RiskPage() {
 
 function Row({ id, label, help, issue, children }: { id: string; label: string; help: string; issue?: string; children: React.ReactNode }) {
   return (
-    <div className="grid items-center gap-x-6 gap-y-2 px-4 py-3 sm:grid-cols-2">
+    <div className="grid items-center gap-x-6 gap-y-2 px-5 py-4 sm:grid-cols-2">
       <div>
         <label htmlFor={id} className="font-medium">{label}</label>
         <p id={`${id}-help`} className={issue ? 'text-down' : 'text-dim'}>{issue ?? help}</p>

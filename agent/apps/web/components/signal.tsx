@@ -1,20 +1,21 @@
+import { Badge, type Tone } from './ui';
 import type { ExtractedEvent, Reason, SignalLevels, SignalStatus, Source } from '@agent/shared';
 
 export const SOURCE_LABEL: Record<Source, string> = { TELEGRAM: 'Telegram', YOUTUBE: 'YouTube', WHATSAPP: 'WhatsApp', REPLAY: 'Test' };
 
 export const Origin = ({ s }: { s: { source: Source; channel: string | null } }) => <span title={s.channel ?? undefined}>{SOURCE_LABEL[s.source]}</span>;
 
-const STATUS: Record<SignalStatus, [string, string]> = {
-  PENDING: ['Clear', 'text-up'], NEEDS_APPROVAL: ['Needs approval', 'text-warn'], APPROVED: ['Approved', 'text-up'], REJECTED: ['Rejected', 'text-down'],
-  EXECUTED: ['Executed', 'text-up'], CANCELLED: ['Cancelled', 'text-dim'], EXPIRED: ['Expired', 'text-dim'], CLOSED: ['Closed', 'text-dim'],
+const STATUS: Record<SignalStatus, [string, Tone]> = {
+  PENDING: ['Clear', 'up'], NEEDS_APPROVAL: ['Needs approval', 'warn'], APPROVED: ['Approved', 'up'], REJECTED: ['Rejected', 'down'],
+  EXECUTED: ['Executed', 'up'], CANCELLED: ['Cancelled', 'dim'], EXPIRED: ['Expired', 'dim'], CLOSED: ['Closed', 'dim'],
 };
 export const statusLabel = (s: SignalStatus) => STATUS[s][0];
-export const Status = ({ status }: { status: SignalStatus }) => <span className={`whitespace-nowrap ${STATUS[status][1]}`}>{STATUS[status][0]}</span>;
+export const Status = ({ status }: { status: SignalStatus }) => <Badge tone={STATUS[status][1]}>{STATUS[status][0]}</Badge>;
 
 export const Trade = ({ s }: { s: Pick<SignalLevels, 'instrument' | 'direction'> }) => (
   <span className="whitespace-nowrap">
-    <span className={s.direction === 'BUY' ? 'text-up' : s.direction === 'SELL' ? 'text-down' : 'text-warn'}>{s.direction === 'BUY' ? 'Buy' : s.direction === 'SELL' ? 'Sell' : 'Unclear'}</span>{' '}
-    <span className="font-medium">{s.instrument ?? 'unknown'}</span>
+    <span className={`badge ${s.direction === 'BUY' ? 'bg-[#13763a] text-white' : s.direction === 'SELL' ? 'bg-[#b92536] text-white' : 'bg-warn text-ground'}`}>{s.direction === 'BUY' ? 'Buy' : s.direction === 'SELL' ? 'Sell' : 'Unclear'}</span>{' '}
+    <span className="font-semibold">{s.instrument ?? 'unknown'}</span>
   </span>
 );
 
@@ -47,11 +48,11 @@ export const Reasons = ({ reasons }: { reasons: Reason[] }) => (
   <ul className="space-y-0.5">{reasons.map((r, i) => <li key={i} className={TONE[r.level]}>{r.message}</li>)}</ul>
 );
 
-export const Quote = ({ text }: { text: string }) => text.trim() && <p className="max-w-prose border-l-2 border-line pl-3 break-words whitespace-pre-wrap">{text}</p>;
+export const Quote = ({ text }: { text: string }) => text.trim() && <p className="max-w-prose rounded-xl bg-ground/60 px-4 py-3 break-words whitespace-pre-wrap">{text}</p>;
 
 /** Opens at full size, because the prices on a chart are small. */
 export const Picture = ({ of, small }: { of: string; small?: boolean }) => (
   <a href={`/api/messages/${of}/picture`} target="_blank" rel="noreferrer" className="block w-fit">
-    <img src={`/api/messages/${of}/picture`} alt="Picture sent with this message. Opens at full size." loading="lazy" className={`${small ? 'max-h-40' : 'max-h-[32rem]'} max-w-full rounded border border-line`} />
+    <img src={`/api/messages/${of}/picture`} alt="Picture sent with this message. Opens at full size." loading="lazy" className={`${small ? 'max-h-40' : 'max-h-[32rem]'} max-w-full rounded-xl border border-line`} />
   </a>
 );

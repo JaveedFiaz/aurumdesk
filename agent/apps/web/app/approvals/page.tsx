@@ -9,10 +9,10 @@ export default function ApprovalsPage() {
   const { data, error, reload } = useLive<{ approvals: Approval[] }>('/approvals');
   return (
     <>
-      <h1 className="text-lg font-semibold">Approvals</h1>
+      <h1 className="page-title">Approvals</h1>
       <p className="mt-1 max-w-prose text-dim">Signals that are not clear enough to handle automatically. Approving records your decision. Nothing is traded until paper trading exists.</p>
       {error && <p role="alert" className="mt-4 text-down">{error}</p>}
-      {data?.approvals.length === 0 && <p className="panel mt-4 px-4 py-6 text-dim">Nothing is waiting for you.</p>}
+      {data?.approvals.length === 0 && <p className="panel empty mt-5">Nothing is waiting for you.</p>}
       <div className="mt-4 space-y-4">
         {/* A changed signal starts over, so old edits are never applied to new prices. */}
         {data?.approvals.map((a) => <Card key={`${a.id}:${a.signal?.version ?? ''}`} a={a} reload={reload} />)}
@@ -68,7 +68,7 @@ function Card({ a, reload }: { a: Approval; reload: () => Promise<void> }) {
   );
 
   return (
-    <article className="panel p-4" aria-label={s ? `${s.direction ?? 'Unclear'} ${s.instrument ?? 'unknown'}` : eventText(a.update!)}>
+    <article className="panel p-5" aria-label={s ? `${s.direction ?? 'Unclear'} ${s.instrument ?? 'unknown'}` : eventText(a.update!)}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
         <h2 className="text-base font-semibold">{s ? <Trade s={s} /> : eventText(a.update!)}</h2>
         <p className="text-dim">{SOURCE_LABEL[a.source]}{a.channel && ` (${a.channel})`}, {time(s?.signalledAt ?? a.requestedAt)}{s?.expiresAt && `, valid until ${time(s.expiresAt)}`}</p>
@@ -96,7 +96,7 @@ function Card({ a, reload }: { a: Approval; reload: () => Promise<void> }) {
           <legend className="text-dim">Which signal does this change?</legend>
           {a.candidates.length === 0 && <p className="mt-1">None of the matching signals is open any more. Reject this update.</p>}
           {a.candidates.map((c) => (
-            <label key={c.id} className="mt-2 flex cursor-pointer gap-3"><input type="radio" name={a.id} className="accent-ink" checked={chosen === c.id} onChange={() => setChosen(c.id)} />
+            <label key={c.id} className="mt-2 flex cursor-pointer gap-3"><input type="radio" name={a.id}  checked={chosen === c.id} onChange={() => setChosen(c.id)} />
               <span className="tabular-nums"><Trade s={c} /> <span className="text-dim">entry {entryText(c)}, stop {c.stopLoss ?? 'none'}, target {c.takeProfit.join(', ') || 'none'}, {SOURCE_LABEL[c.source]} {time(c.signalledAt)}</span></span></label>
           ))}
         </fieldset>
@@ -104,8 +104,8 @@ function Card({ a, reload }: { a: Approval; reload: () => Promise<void> }) {
       {error && <p role="alert" className="mt-3 text-down">{error}</p>}
       {user.role !== 'VIEWER' && (
         <div className="mt-4 flex flex-wrap gap-2">
-          <button className="btn border-up" disabled={busy || (!s && !chosen)} onClick={() => decide('approve')}>{s ? (changed ? 'Approve with changes' : 'Approve') : 'Apply to this signal'}</button>
-          <button className="btn" disabled={busy} onClick={() => decide('reject')}>Reject</button>
+          <button className="btn btn-good" disabled={busy || (!s && !chosen)} onClick={() => decide('approve')}>{s ? (changed ? 'Approve with changes' : 'Approve') : 'Apply to this signal'}</button>
+          <button className="btn btn-bad" disabled={busy} onClick={() => decide('reject')}>Reject</button>
           {s && !form && <button className="btn" disabled={busy} onClick={() => setForm(original)}>Edit</button>}
         </div>
       )}

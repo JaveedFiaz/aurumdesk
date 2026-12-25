@@ -1,13 +1,16 @@
 import { expect, test } from '@playwright/test';
+import pg from 'pg';
 import { TOKEN } from './fake-telegram.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
 test('owner sets up the agent, changes limits and uses the emergency stop', async ({ page, browser }) => {
   const problems: string[] = [];
-  page.on('console', (m) => { if (m.type() === 'error' && !m.text().includes('status of 4')) problems.push(m.text()); });
+  page.on('console', (m) => { if (m.type() === 'error' && !m.text().includes('status of 4') && !m.location().url.includes('tradingview')) problems.push(m.text()); });
   page.on('pageerror', (e) => problems.push(e.message));
 
+  // The chart is TradingView's own page. Here an empty page stands in for it, unless pictures are wanted.
+  if (!process.env.SHOTS) await page.context().route('https://www.tradingview-widget.com/**', (r) => r.fulfill({ contentType: 'text/html', body: 'chart stand-in' }));
   await page.goto('/');
   await page.getByLabel('Username').fill('owner');
   await page.getByLabel(/^Password/).fill('correct horse battery');
@@ -18,12 +21,31 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   await page.getByRole('button', { name: 'Create account' }).click();
 
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
-  await expect(page.getByText('No account connected')).toBeVisible();
+  await expect(page.getByText('No account connected')).toHaveCount(3);
   await expect(page.getByRole('listitem').filter({ hasText: 'Background worker' }).filter({ hasText: 'Heartbeat' })).toContainText('Up', { timeout: 25_000 });
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/overview.png` });
 
+  // The chart shows OANDA's gold price and follows its controls.
+  const chart = page.getByRole('region', { name: 'Market chart' });
+  const shown = async () => JSON.parse(decodeURIComponent(new URL((await chart.locator('iframe').getAttribute('src'))!).hash.slice(1)));
+  expect(await shown()).toMatchObject({ symbol: 'OANDA:XAUUSD', interval: '15', style: '1', studies: ['STD;EMA'] });
+  if (!process.env.SHOTS) await expect(chart.frameLocator('iframe').getByText('chart stand-in')).toBeVisible();
+  await chart.getByRole('button', { name: 'Bitcoin' }).click();
+  await chart.getByRole('button', { name: '1h' }).click();
+  await chart.getByRole('button', { name: 'Show a line' }).click();
+  await chart.getByRole('button', { name: 'Moving average' }).click();
+  expect(await shown()).toMatchObject({ symbol: 'BITSTAMP:BTCUSD', interval: '60', style: '3', studies: [] });
+  await chart.getByRole('button', { name: 'Full screen' }).click();
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement?.getAttribute('aria-label'))).toBe('Market chart');
+  await chart.getByRole('button', { name: 'Full screen' }).click();
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBeNull();
+  await page.getByRole('link', { name: 'Positions', exact: true }).click();
+  await expect(page.getByText('No open positions.')).toBeVisible();
+  await page.getByRole('link', { name: 'Trade history' }).click();
+  await expect(page.getByText('No closed trades yet.')).toBeVisible();
+
   // Risk limits: a bad combination is explained at the field, a good one survives a reload.
-  await page.getByRole('link', { name: 'Risk limits' }).click();
+  await page.getByRole('link', { name: 'Risk management', exact: true }).click();
   await page.getByLabel('Combined open risk').fill('0.1');
   await page.getByRole('button', { name: 'Save limits' }).click();
   await expect(page.locator('#maxCombinedRiskPct-help')).toHaveText('Combined risk cannot be lower than the risk of one trade');
@@ -45,7 +67,7 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   await expect(page.getByRole('radio', { name: /Monitoring only/ })).toBeChecked();
 
   // Signals: a clear one, one that needs a correction, and an update that could mean either.
-  await page.getByRole('link', { name: 'Signal feed' }).click();
+  await page.getByRole('link', { name: 'Live signals' }).click();
   const read = async (text: string, expected: string) => {
     await page.getByLabel('Test a message').fill(text);
     await page.getByRole('button', { name: 'Read message' }).click();
@@ -55,8 +77,8 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   await read('Gold is looking bullish today', 'Commentary, no instruction');
   await read('Buy now 1.0850 SL 1.0820 TP 1.0900', 'New trade: buy instrument unclear, entry now, 1.085, stop 1.082, target 1.09');
   await expect(page.getByRole('row')).toHaveCount(3);
-  await page.getByRole('link', { name: /Approvals/ }).click();
-  await expect(page.getByRole('link', { name: /Approvals/ })).toContainText('1');
+  await page.getByRole('link', { name: /^Approvals/ }).click();
+  await expect(page.getByRole('link', { name: /^Approvals/ })).toContainText('1');
   await page.getByRole('button', { name: 'Approve' }).click();
   await expect(page.getByRole('main').getByRole('alert')).toHaveText('The instrument is not clear.');
   await page.getByLabel('Instrument').fill('eurusd');
@@ -64,15 +86,15 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   await page.getByRole('button', { name: 'Approve with changes' }).click();
   await expect(page.getByText('Nothing is waiting for you.')).toBeVisible();
 
-  await page.getByRole('link', { name: 'Signal feed' }).click();
+  await page.getByRole('link', { name: 'Live signals' }).click();
   await read('Move SL to 4318', 'Move stop to 4318');
-  await page.getByRole('link', { name: /Approvals/ }).click();
+  await page.getByRole('link', { name: /^Approvals/ }).click();
   await expect(page.getByText('2 open signals match this update.')).toBeVisible();
   await page.getByRole('radio', { name: /XAUUSD/ }).check();
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/update.png` });
   await page.getByRole('button', { name: 'Apply to this signal' }).click();
   await expect(page.getByText('Nothing is waiting for you.')).toBeVisible();
-  await page.getByRole('link', { name: 'Signal feed' }).click();
+  await page.getByRole('link', { name: 'Live signals' }).click();
   await page.getByLabel('Instrument').fill('xauusd');
   await expect(page.getByRole('row')).toHaveCount(2);
   await page.getByRole('button', { name: 'Buy XAUUSD' }).click();
@@ -131,7 +153,7 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   await page.getByRole('button', { name: 'Test connection' }).click();
   await expect(page.getByText('The bot is an administrator of VIP signals')).toBeVisible();
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/sources.png` });
-  await page.getByRole('link', { name: 'Signal feed' }).click();
+  await page.getByRole('link', { name: 'Live signals' }).click();
   await page.getByLabel('Source').selectOption('TELEGRAM');
   await page.getByRole('button', { name: 'Sell XAGUSD' }).click();
   await expect(page.getByText('From VIP signals.')).toBeVisible();
@@ -142,11 +164,58 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   await page.getByRole('button', { name: 'Read message' }).click();
   await expect(page.getByRole('status').getByText('New trade: sell BTCUSD')).toBeVisible({ timeout: 30_000 });
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/chart-test.png` });
-  await page.getByRole('link', { name: 'Approvals' }).click();
+  await page.getByRole('link', { name: /^Approvals/ }).click();
   const plan = page.getByRole('article', { name: 'BUY BTCUSD' });
   await expect(plan.getByText('Conditions on the chart:')).toBeVisible();
   await expect.poll(() => plan.getByRole('img').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(500);
   if (process.env.SHOTS) await plan.screenshot({ path: `${process.env.SHOTS}/chart-approval.png` });
+
+  // The overview shows the oldest waiting decision and can answer it.
+  await page.getByRole('link', { name: 'Overview' }).click();
+  const waiting = page.getByRole('region', { name: 'Trade approval' });
+  await expect(waiting.getByText('2 waiting')).toBeVisible();
+  if (process.env.SHOTS) { await page.waitForTimeout(9000); await page.screenshot({ path: `${process.env.SHOTS}/overview-full.png`, fullPage: true }); await page.screenshot({ path: `${process.env.SHOTS}/overview-top.png` }); }
+  await waiting.getByRole('button', { name: 'Reject' }).click();
+  await expect(waiting.getByText('1 waiting')).toBeVisible();
+  await waiting.getByRole('button', { name: 'Approve' }).click();
+  await expect(waiting.getByText('Nothing needs your decision.')).toBeVisible();
+
+  // Nothing is wider than the screen on a phone, a tablet or a small laptop.
+  const small = await page.context().newPage();
+  for (const [name, width, height] of [['phone', 390, 844], ['tablet', 820, 1180], ['laptop', 1100, 720]] as const) {
+    await small.setViewportSize({ width, height });
+    for (const path of ['/', '/signals/', '/approvals/', '/positions/', '/history/', '/risk/', '/sources/', '/logs/', '/settings/']) {
+      await small.goto(path);
+      await expect(small.getByRole('main').getByRole('heading', { level: 1 })).toBeAttached();
+      expect(await small.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} at ${width}`).toBe(true);
+      if (process.env.SHOTS && (path === '/' || name === 'phone')) { if (path === '/') await small.waitForTimeout(6000); await small.screenshot({ path: `${process.env.SHOTS}/${name}${path.replaceAll('/', '-')}.png`, fullPage: true }); }
+    }
+  }
+  // Recorded trades, written straight to the test database because no engine makes them yet.
+  const db = new pg.Client(process.env.TEST_DATABASE_URL ?? 'postgres://agent:agent@127.0.0.1:55432/agent_test');
+  await db.connect();
+  await db.query(`WITH i AS (INSERT INTO instruments (broker, symbol) VALUES ('test','XAUUSD') RETURNING id)
+    INSERT INTO positions (environment, instrument_id, direction, volume_opened, volume_open, entry_price, stop_loss, take_profit, realized_pnl, opened_at, closed_at)
+    SELECT 'PAPER', i.id, 'BUY', 0.02, CASE WHEN n = 5 THEN 0.02 ELSE 0 END, 4320, 4311, '{4335}', CASE n WHEN 1 THEN 30 WHEN 2 THEN -18 WHEN 3 THEN 12 WHEN 4 THEN 8 ELSE 0 END, now() - interval '1 day', CASE WHEN n < 5 THEN now() - (6 - n) * interval '1 hour' END
+    FROM i, generate_series(1, 5) n`);
+  await db.end();
+  await small.setViewportSize({ width: 1440, height: 900 });
+  await small.goto('/history/');
+  await expect(small.getByRole('row')).toHaveCount(5);
+  await expect(small.getByText('75%')).toBeVisible();
+  await expect(small.getByText('+32.00')).toBeVisible();
+  await expect(small.getByRole('img', { name: 'Total result after each closed trade' })).toBeVisible();
+  if (process.env.SHOTS) await small.screenshot({ path: `${process.env.SHOTS}/history-trades.png`, fullPage: true });
+  await small.goto('/positions/');
+  await expect(small.getByText('1 of 2 allowed trades open.')).toBeVisible();
+  await expect(small.getByRole('row')).toHaveCount(2);
+
+  await small.setViewportSize({ width: 390, height: 844 });
+  await small.getByRole('button', { name: 'Open menu' }).click();
+  await small.getByRole('dialog', { name: 'Menu' }).getByRole('link', { name: 'Positions' }).click();
+  await expect(small.getByRole('heading', { name: 'Positions', level: 1 })).toBeVisible();
+  await expect(small.getByRole('dialog', { name: 'Menu' })).toBeHidden();
+  await small.close();
 
   // The AI reader cannot be turned on without a key.
   await page.getByRole('link', { name: 'Settings' }).click();
