@@ -1,0 +1,49 @@
+'use client';
+import type { SystemSettings } from '@agent/shared';
+import { useState } from 'react';
+import { useAgent } from '../../components/session';
+import { api, errorText } from '../../lib/api';
+
+const MODES = [
+  { id: 'MONITORING', label: 'Monitoring only', text: 'Reads sources and shows signals. Never places a trade.' },
+  { id: 'DEMO_AUTO', label: 'Demo auto trading', text: 'Trades clear signals on a demo or paper account and asks about unclear ones. Needs the paper trading engine from Phase 7.' },
+] as const;
+
+export default function SettingsPage() {
+  const { overview, applySettings, user } = useAgent();
+  const [error, setError] = useState('');
+  const mode = overview!.settings.mode;
+
+  async function choose(next: string) {
+    setError('');
+    try { applySettings(await api<SystemSettings>('PUT', '/settings/mode', { mode: next })); } catch (e) { setError(errorText(e)); }
+  }
+
+  return (
+    <>
+      <h1 className="text-lg font-semibold">Settings</h1>
+      <fieldset className="panel mt-4 max-w-3xl" disabled={user.role !== 'OWNER'}>
+        <legend className="sr-only">Trading mode</legend>
+        <h2 className="panel-title">Trading mode</h2>
+        <div className="divide-y divide-line">
+          {MODES.map((m) => (
+            <label key={m.id} className="flex cursor-pointer gap-3 px-4 py-3">
+              <input type="radio" name="mode" className="mt-1 accent-ink" checked={mode === m.id} onChange={() => choose(m.id)} />
+              <span><span className="font-medium">{m.label}</span><span className="block text-dim">{m.text}</span></span>
+            </label>
+          ))}
+          <div className="px-4 py-3 pl-11 text-dim"><span className="font-medium">Live trading</span><span className="block">Not available. This software has no path to a real-money account.</span></div>
+        </div>
+        {error && <p role="alert" className="border-t border-line px-4 py-3 text-down">{error}</p>}
+      </fieldset>
+      <section className="panel mt-4 max-w-3xl">
+        <h2 className="panel-title">Connections</h2>
+        <ul className="divide-y divide-line">
+          {overview!.components.filter((c) => c.state === 'NOT_CONFIGURED').map((c) => (
+            <li key={c.id} className="flex justify-between gap-4 px-4 py-2.5"><span>{c.label}</span><span className="text-dim">{c.detail}</span></li>
+          ))}
+        </ul>
+      </section>
+    </>
+  );
+}

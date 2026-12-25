@@ -1,0 +1,30 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-ground: #0f1214;
+  --color-panel: #15191c;
+  --color-raised: #1d2327;
+  --color-line: #293036;
+  --color-ink: #e3e6e8;
+  --color-dim: #97a1a8;
+  --color-up: #45b384;
+  --color-down: #ea6a63;
+  --color-warn: #d6a546;
+  --font-sans: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', Consolas, monospace;
+}
+
+@layer base {
+  html { color-scheme: dark; background: var(--color-ground); }
+  body { @apply bg-ground text-ink font-sans text-sm antialiased; }
+  button:not(:disabled) { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
+}
+
+@layer components {
+  .btn { @apply inline-flex min-h-9 items-center justify-center rounded border border-line bg-raised px-3 font-medium whitespace-nowrap hover:border-dim disabled:opacity-50; }
+  .btn-stop { @apply border-down bg-down text-ground hover:border-ink; }
+  .field { @apply min-h-9 w-full rounded border border-line bg-ground px-2.5 text-ink aria-invalid:border-down; }
+  .panel { @apply rounded border border-line bg-panel; }
+  .panel-title { @apply border-b border-line px-4 py-2.5 text-sm font-semibold; }
+}

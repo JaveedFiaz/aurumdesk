@@ -1,0 +1,32 @@
+{
+  "name": "aurumdesk-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build:shared": "npm run build -w @agent/shared",
+    "build": "npm run build:shared && npm run build -w @agent/api && npm run build -w @agent/web",
+    "dev:api": "npm run dev -w @agent/api",
+    "dev:worker": "npm run dev:worker -w @agent/api",
+    "dev:web": "npm run dev -w @agent/web",
+    "start:api": "npm run start -w @agent/api",
+    "start:worker": "npm run start:worker -w @agent/api",
+    "migrate": "npm run migrate -w @agent/api",
+    "typecheck": "npm run build:shared && npm run typecheck -w @agent/api && npm run typecheck -w @agent/web",
+    "test": "npm run build:shared && npm run test -w @agent/api",
+    "test:e2e": "playwright test -c e2e/playwright.config.ts"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@types/node": "^22.20.0",
+    "pg": "^8.23.1",
+    "typescript": "~5.9.3"
+  }
+}

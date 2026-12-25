@@ -1,0 +1,13 @@
+# Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| "Docker Desktop is not running" | Open Docker Desktop, wait for "Engine running", run `start.bat` again. |
+| "The .env file is missing but a database ... exists" | Put your saved copy of `.env` back in the `agent` folder. If it is lost, the old data cannot be opened with a new password. `docker compose down -v` erases it all, but Docker needs a `.env` to run that command, so ask for help first if the data matters. |
+| "port is already allocated" | Another program uses port 4000. Change `AGENT_PORT` in `.env`, then run `start.bat`. |
+| "Unknown host" in the browser | Open the agent as `http://localhost:4000`. Other names and addresses are refused on purpose. |
+| "Too many attempts" at sign-in | Wait one minute. |
+| Background worker shows Down | `docker compose restart worker`, then `docker compose logs --tail 50 worker`. |
+| Anything else | `docker compose logs --tail 100` in the `agent` folder. |
+
+The agent reconnects to its database and queue by itself. After an interruption, System logs shows what was down and for how long.

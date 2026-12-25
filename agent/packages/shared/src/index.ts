@@ -1,0 +1,121 @@
+import { z } from 'zod';
+
+/** Modes the running system can be in. LIVE is deliberately not a member. */
+export const TRADING_MODES = ['MONITORING', 'DEMO_AUTO'] as const;
+export type TradingMode = (typeof TRADING_MODES)[number];
+
+export const ROLES = ['OWNER', 'TRADER', 'VIEWER'] as const;
+export type Role = (typeof ROLES)[number];
+
+export const LOG_LEVELS = ['INFO', 'WARN', 'ERROR'] as const;
+export type LogLevel = (typeof LOG_LEVELS)[number];
+
+export const LOG_CATEGORIES = [
+  'SYSTEM', 'SECURITY', 'SETTINGS', 'CONTROL', 'SOURCE', 'AI', 'SIGNAL', 'RISK', 'EXECUTION', 'BROKER',
+] as const;
+export type LogCategory = (typeof LOG_CATEGORIES)[number];
+
+const pct = (max: number) => z.number().positive().max(max);
+
+/** Risk limits. Percentages are of account equity (0.25 means 0.25%). */
+export const riskConfigSchema = z
+  .object({
+    riskPerTradePct: pct(2),
+    maxDailyLossPct: pct(10),
+    maxOpenTrades: z.number().int().min(1).max(20),
+    maxCombinedRiskPct: pct(10),
+    /** Maximum spread as a percentage of the entry-to-stop distance. */
+    maxSpreadPctOfStop: pct(100),
+    /** Broker symbols that must never be traded. */
+    blockedInstruments: z
+      .array(z.string().trim().toUpperCase().regex(/^[A-Z0-9._#-]{2,32}$/, 'Use broker symbols such as XAUUSD'))
+      .max(500)
+      .transform((a) => [...new Set(a)]),
+  })
+  .strict()
+  .refine((r) => r.maxCombinedRiskPct >= r.riskPerTradePct, {
+    path: ['maxCombinedRiskPct'],
+    message: 'Combined risk cannot be lower than the risk of one trade',
+  })
+  .refine((r) => r.maxDailyLossPct >= r.riskPerTradePct, {
+    path: ['maxDailyLossPct'],
+    message: 'Daily loss limit cannot be lower than the risk of one trade',
+  });
+export type RiskConfig = z.infer<typeof riskConfigSchema>;
+
+export const DEFAULT_RISK: RiskConfig = {
+  riskPerTradePct: 0.25,
+  maxDailyLossPct: 1,
+  maxOpenTrades: 2,
+  maxCombinedRiskPct: 0.5,
+  maxSpreadPctOfStop: 20,
+  blockedInstruments: [],
+};
+
+export interface Controls {
+  /** Sources are being read. */
+  monitoringEnabled: boolean;
+  /** New orders may be opened. Never affects management of open positions. */
+  newTradingEnabled: boolean;
+  /** Latched: must be released explicitly by the owner. */
+  emergencyStop: boolean;
+}
+
+export interface SystemSettings {
+  mode: TradingMode;
+  controls: Controls;
+  risk: RiskConfig;
+  updatedAt: string;
+}
+
+export type ComponentState = 'UP' | 'DOWN' | 'NOT_CONFIGURED' | 'PAUSED';
+export interface ComponentStatus {
+  id: string;
+  label: string;
+  state: ComponentState;
+  detail: string;
+}
+
+export interface LogEntry {
+  id: string;
+  level: LogLevel;
+  category: LogCategory;
+  event: string;
+  message: string;
+  actor: string | null;
+  data: Record<string, unknown>;
+  createdAt: string;
+}
+
+/** null always means "no data yet". The UI must never turn it into 0. */
+export interface Overview {
+  account: {
+    environment: 'PAPER' | 'DEMO' | null;
+    currency: string | null;
+    balance: number | null;
+    equity: number | null;
+    freeMargin: number | null;
+    dailyPnl: number | null;
+  };
+  trades: { total: number; winning: number; losing: number; openPositions: number };
+  settings: SystemSettings;
+  components: ComponentStatus[];
+  recent: LogEntry[];
+}
+
+export interface SessionUser {
+  id: string;
+  username: string;
+  role: Role;
+}
+
+export const credentialsSchema = z
+  .object({
+    username: z.string().trim().min(3).max(40).regex(/^[A-Za-z0-9._-]+$/, 'Letters, numbers, dot, dash or underscore only'),
+    password: z.string().min(12, 'Use at least 12 characters').max(200),
+  })
+  .strict();
+
+export type RealtimeEvent =
+  | { type: 'settings'; payload: SystemSettings }
+  | { type: 'log'; payload: LogEntry };

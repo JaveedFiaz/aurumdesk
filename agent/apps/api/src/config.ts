@@ -1,0 +1,42 @@
+import { z } from 'zod';
+
+const bool = z.enum(['0', '1']).default('0').transform((v) => v === '1');
+
+const schema = z.object({
+  DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, 'must be a postgres:// URL'),
+  REDIS_URL: z.string().regex(/^rediss?:\/\//, 'must be a redis:// URL'),
+  /** 32 random bytes, base64. Encrypts broker and source credentials at rest. */
+  ENCRYPTION_KEY: z.string().refine((v) => Buffer.from(v, 'base64').length === 32, 'must be 32 bytes in base64'),
+  HOST: z.string().default('127.0.0.1'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  /** Port the browser uses. Differs from PORT only behind Docker's port mapping. */
+  PUBLIC_PORT: z.coerce.number().int().min(1).max(65535).optional(),
+  /** Extra browser origins, comma separated (the Next.js dev server uses this). */
+  EXTRA_ORIGINS: z.string().default(''),
+  /** Must be 1 to listen on anything but loopback. Set only inside a container. */
+  ALLOW_NON_LOOPBACK: bool,
+  /** Set to 1 when served over HTTPS. */
+  COOKIE_SECURE: bool,
+  WEB_DIR: z.string().optional(),
+});
+
+export type Config = Omit<z.output<typeof schema>, 'EXTRA_ORIGINS' | 'PUBLIC_PORT'> & { origins: Set<string>; hosts: Set<string> };
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const present = Object.fromEntries(Object.entries(env).filter(([, v]) => v !== ''));
+  const parsed = schema.safeParse(present);
+  if (!parsed.success) {
+    // Names and reasons only: never echo a value, it may be a secret.
+    const problems = parsed.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n');
+    throw new Error(`Invalid configuration:\n${problems}`);
+  }
+  const { EXTRA_ORIGINS, PUBLIC_PORT, ...c } = parsed.data;
+  if (!['127.0.0.1', '::1', 'localhost'].includes(c.HOST) && !c.ALLOW_NON_LOOPBACK) {
+    throw new Error(`Refusing to listen on ${c.HOST}. The agent only listens on this computer unless ALLOW_NON_LOOPBACK=1.`);
+  }
+  const ports = new Set([c.PORT, PUBLIC_PORT ?? c.PORT]);
+  const origins = new Set<string>();
+  for (const p of ports) for (const h of ['localhost', '127.0.0.1']) origins.add(`http://${h}:${p}`);
+  for (const o of EXTRA_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean)) origins.add(new URL(o).origin);
+  return { ...c, origins, hosts: new Set([...origins].map((o) => new URL(o).host)) };
+}

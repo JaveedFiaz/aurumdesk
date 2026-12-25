@@ -1,0 +1,116 @@
+'use client';
+import type { Overview, RealtimeEvent, SessionUser, SystemSettings } from '@agent/shared';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { api, ApiError, errorText } from '../lib/api';
+import { SignIn } from './sign-in';
+
+interface Agent {
+  user: SessionUser;
+  overview: Overview | null;
+  /** Set while the figures on screen may be out of date. */
+  problem: string | null;
+  live: boolean;
+  applySettings: (s: SystemSettings) => void;
+  signOut: () => Promise<void>;
+  onEvent: (fn: (e: RealtimeEvent) => void) => () => void;
+}
+
+const Ctx = createContext<Agent | null>(null);
+export const useAgent = () => {
+  const a = useContext(Ctx);
+  if (!a) throw new Error('useAgent needs a signed-in session');
+  return a;
+};
+
+export function SessionProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<{ user: SessionUser | null; needsSetup: boolean } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    api<{ user: SessionUser | null; needsSetup: boolean }>('GET', '/auth/session').then(
+      (s) => { setState(s); setError(null); },
+      (e) => setError(errorText(e)),
+    );
+  }, []);
+  useEffect(load, [load]);
+  // Keeps trying while the agent starts up after a reboot.
+  useEffect(() => {
+    if (!error) return;
+    const t = setInterval(load, 3000);
+    return () => clearInterval(t);
+  }, [error, load]);
+
+  const signedOut = useCallback(() => setState({ user: null, needsSetup: false }), []);
+
+  if (!state) {
+    return (
+      <main className="grid min-h-dvh place-items-center p-6 text-dim" role="status">
+        {error ? `${error} Trying again…` : 'Connecting to the agent…'}
+      </main>
+    );
+  }
+  if (!state.user) return <SignIn needsSetup={state.needsSetup} onDone={(user) => setState({ user, needsSetup: false })} />;
+  return <Connected user={state.user} onSignedOut={signedOut}>{children}</Connected>;
+}
+
+function Connected({ user, onSignedOut, children }: { user: SessionUser; onSignedOut: () => void; children: ReactNode }) {
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [live, setLive] = useState(false);
+  const listeners = useRef(new Set<(e: RealtimeEvent) => void>());
+
+  const applySettings = useCallback((settings: SystemSettings) => {
+    // A slow response must not overwrite a newer change.
+    setOverview((o) => (o && settings.updatedAt >= o.settings.updatedAt ? { ...o, settings } : o));
+  }, []);
+
+  useEffect(() => {
+    let stopped = false;
+    let socket: WebSocket | undefined;
+    let retry: ReturnType<typeof setTimeout>;
+
+    const refresh = async () => {
+      try {
+        const next = await api<Overview>('GET', '/overview');
+        if (stopped) return;
+        setOverview((o) => (o && o.settings.updatedAt > next.settings.updatedAt ? { ...next, settings: o.settings } : next));
+        setProblem(null);
+      } catch (e) {
+        if (stopped) return;
+        if (e instanceof ApiError && e.status === 401) onSignedOut();
+        else setProblem(errorText(e));
+      }
+    };
+    const connect = () => {
+      const host = process.env.NODE_ENV === 'development' ? `${location.hostname}:4000` : location.host;
+      socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${host}/api/ws`);
+      socket.onopen = () => { setLive(true); void refresh(); };
+      socket.onmessage = (m) => {
+        const event = JSON.parse(m.data) as RealtimeEvent;
+        if (event.type === 'settings') applySettings(event.payload);
+        else setOverview((o) => (o && !o.recent.some((r) => r.id === event.payload.id) ? { ...o, recent: [event.payload, ...o.recent].slice(0, 12) } : o));
+        listeners.current.forEach((fn) => fn(event));
+      };
+      socket.onclose = () => {
+        if (stopped) return;
+        setLive(false);
+        void refresh();
+        retry = setTimeout(connect, 3000);
+      };
+    };
+    void refresh();
+    connect();
+    const poll = setInterval(refresh, 10_000);
+    return () => { stopped = true; clearInterval(poll); clearTimeout(retry); socket?.close(); };
+  }, [applySettings, onSignedOut]);
+
+  const onEvent = useCallback((fn: (e: RealtimeEvent) => void) => {
+    listeners.current.add(fn);
+    return () => { listeners.current.delete(fn); };
+  }, []);
+  const signOut = useCallback(async () => {
+    try { await api('POST', '/auth/logout'); onSignedOut(); } catch (e) { setProblem(errorText(e)); }
+  }, [onSignedOut]);
+
+  return <Ctx.Provider value={{ user, overview, problem, live, applySettings, signOut, onEvent }}>{children}</Ctx.Provider>;
+}

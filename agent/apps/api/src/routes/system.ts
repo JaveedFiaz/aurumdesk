@@ -1,0 +1,72 @@
+import { LOG_CATEGORIES, LOG_LEVELS, riskConfigSchema, type Overview } from '@agent/shared';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { listAudit } from '../audit.js';
+import { requireRole } from '../auth.js';
+import type { Bus } from '../bus.js';
+import type { Db } from '../db/index.js';
+import { HttpError } from '../errors.js';
+import { getSettings, type SettingsService } from '../settings.js';
+import { checkInfrastructure, listIntegrations } from '../status.js';
+
+const toggle = z.object({ enabled: z.boolean() }).strict();
+const logQuery = z.object({
+  level: z.enum(LOG_LEVELS).optional(),
+  category: z.enum(LOG_CATEGORIES).optional(),
+  before: z.string().regex(/^\d{1,18}$/).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+});
+
+export function systemRoutes(app: FastifyInstance, d: { db: Db; bus: Bus; settings: SettingsService }) {
+  const viewer = { preHandler: requireRole('VIEWER') };
+  const trader = { preHandler: requireRole('TRADER') };
+  const owner = { preHandler: requireRole('OWNER') };
+
+  // Public on purpose (container health check), so it says nothing beyond up or down.
+  app.get('/api/health', async (_req, reply) => {
+    const parts = await checkInfrastructure(d.db, d.bus);
+    const ok = parts.filter((p) => p.id !== 'worker').every((p) => p.state === 'UP');
+    return reply.code(ok ? 200 : 503).send({ status: ok ? 'ok' : 'degraded' });
+  });
+
+  app.get('/api/overview', viewer, async (): Promise<Overview> => {
+    const [settings, infrastructure, integrations, recent, trades] = await Promise.all([
+      getSettings(d.db),
+      checkInfrastructure(d.db, d.bus),
+      listIntegrations(d.db),
+      listAudit(d.db, { limit: 12 }),
+      // Paper and broker results are never added together. Paper is the first engine to exist (Phase 7).
+      d.db.query<Overview['trades']>(
+        `SELECT count(*) FILTER (WHERE closed_at IS NOT NULL)::int AS total,
+                count(*) FILTER (WHERE closed_at IS NOT NULL AND realized_pnl > 0)::int AS winning,
+                count(*) FILTER (WHERE closed_at IS NOT NULL AND realized_pnl < 0)::int AS losing,
+                count(*) FILTER (WHERE closed_at IS NULL)::int AS "openPositions"
+         FROM positions WHERE environment = 'PAPER'`),
+    ]);
+    return {
+      account: { environment: null, currency: null, balance: null, equity: null, freeMargin: null, dailyPnl: null },
+      trades: trades.rows[0]!,
+      settings,
+      components: [...infrastructure, ...integrations],
+      recent,
+    };
+  });
+
+  app.get('/api/logs', viewer, async (req) => ({ logs: await listAudit(d.db, logQuery.parse(req.query)) }));
+
+  app.get('/api/settings', viewer, () => getSettings(d.db));
+
+  app.put('/api/settings/mode', owner, async (req) => {
+    const { mode } = z.object({ mode: z.enum(['MONITORING', 'DEMO_AUTO', 'LIVE']) }).strict().parse(req.body);
+    if (mode === 'LIVE') throw new HttpError(403, 'Live trading is not available in this software.');
+    return d.settings.setMode(mode, req.user!.id);
+  });
+
+  app.put('/api/settings/risk', owner, (req) => d.settings.setRisk(riskConfigSchema.parse(req.body), req.user!.id));
+
+  app.put('/api/controls/monitoring', trader, (req) => d.settings.setMonitoring(toggle.parse(req.body).enabled, req.user!.id));
+  app.put('/api/controls/new-trading', trader, (req) => d.settings.setNewTrading(toggle.parse(req.body).enabled, req.user!.id));
+  // Anyone who can trade may stop; only the owner may release.
+  app.post('/api/controls/emergency-stop', trader, (req) => d.settings.setEmergencyStop(true, req.user!.id));
+  app.post('/api/controls/emergency-stop/release', owner, (req) => d.settings.setEmergencyStop(false, req.user!.id));
+}

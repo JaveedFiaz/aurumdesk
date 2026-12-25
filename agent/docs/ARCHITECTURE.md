@@ -1,0 +1,35 @@
+# Architecture
+
+```
+Telegram / YouTube / WhatsApp            (Phases 3-5)
+        |  raw events, stored unchanged
+        v
+  AI extraction --> strict schema check  (Phase 2)   the model only proposes data
+        v
+  deterministic validation + risk engine (Phases 2, 6)
+        |-- unclear --> approval centre
+        v
+  broker adapter: paper | Exness demo    (Phases 7-8)
+
+Browser <--HTTP + WebSocket--> API --> PostgreSQL (source of truth)
+                                |----> Redis (queue + live events) <--> worker
+```
+
+| Folder | Role |
+|---|---|
+| `packages/shared` | Types and validation used by the API and dashboard |
+| `apps/api` | API (`server.ts`) and background worker (`worker.ts`), two separate processes |
+| `apps/api/migrations` | Database schema. Applied files are never edited; add a new one |
+| `apps/web` | Next.js dashboard, exported as static files and served by the API |
+| `services/media` | Python speech and chart analysis, added in Phase 4 |
+| `scripts`, `e2e` | Windows scripts, browser test |
+
+## Decisions
+
+- **No live trading.** The mode, orders and positions have database constraints that allow only paper and demo.
+- **The model never trades.** It outputs data; ordinary tested code decides and executes.
+- **One order per intent.** `orders.execution_key` is unique. An order whose result is unknown becomes `UNCERTAIN` and is reconciled, never resent.
+- **Permanent history.** Triggers block changing or deleting source messages, signal events, deals and logs. An edited message is a new revision.
+- **This PC only.** The port is bound to 127.0.0.1. Requests with an unknown host or origin are refused.
+- **PostgreSQL decides, Redis helps.** Controls such as the emergency stop work while Redis is down.
+- **Missing is not zero.** Account figures are empty until an account exists.

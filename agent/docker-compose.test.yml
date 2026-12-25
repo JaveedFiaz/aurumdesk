@@ -1,0 +1,13 @@
+# Throwaway databases for the test suite. Nothing here is kept.
+name: aurumdesk-agent-test
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: agent, POSTGRES_PASSWORD: agent, POSTGRES_DB: agent_test }
+    ports: ["127.0.0.1:55432:5432"]
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U agent -d agent_test -h 127.0.0.1"], interval: 1s, retries: 30 }
+  redis:
+    image: redis:7-alpine
+    ports: ["127.0.0.1:56379:6379"]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 1s, retries: 30 }
