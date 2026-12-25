@@ -13,13 +13,15 @@ import { isConnectionError, type Db } from './db/index.js';
 import { HttpError } from './errors.js';
 import { authRoutes } from './routes/auth.js';
 import { realtimeRoutes } from './routes/realtime.js';
+import { signalRoutes } from './routes/signals.js';
 import { systemRoutes } from './routes/system.js';
 import { SettingsService } from './settings.js';
+import { SignalEngine } from './signals/engine.js';
 import { inlineScriptHashes } from './web.js';
 
-export interface AppDeps { config: Config; db: Db; bus: Bus; executionAvailable?: boolean; logger?: boolean }
+export interface AppDeps { config: Config; db: Db; bus: Bus; executionAvailable?: boolean; logger?: boolean; wake?: () => void; aiBaseUrl?: string }
 
-export async function buildApp({ config, db, bus, executionAvailable = false, logger = false }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({ config, db, bus, executionAvailable = false, logger = false, wake = () => {}, aiBaseUrl }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({ logger: logger && { level: 'warn', redact: ['req.headers.cookie', 'req.headers.authorization'] }, bodyLimit: 256 * 1024 });
   const auth = new Auth(db, config);
   app.decorateRequest('user', null);
@@ -78,6 +80,7 @@ export async function buildApp({ config, db, bus, executionAvailable = false, lo
 
   authRoutes(app, auth);
   systemRoutes(app, { db, bus, settings: new SettingsService(db, bus, executionAvailable) });
+  signalRoutes(app, { config, db, bus, engine: new SignalEngine(db, bus), wake, aiBaseUrl });
   realtimeRoutes(app, bus, auth);
 
   if (config.WEB_DIR) await app.register(fastifyStatic, { root: config.WEB_DIR });

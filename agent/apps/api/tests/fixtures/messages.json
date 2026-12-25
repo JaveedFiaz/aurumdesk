@@ -1,0 +1,1175 @@
+[
+ {
+  "text": "Sell Gold (3866.725)\n🔴Stoploss at : 3876.725\n🟢Tp1 : 3862.725\n🟢Tp2 : 3858.725\n🟢Tp3 : 3854.725\n🟢Tp4 : 3850.725\n🟢Tp5 : 3846.725\n© FAP AI INDICATOR | Join us for more signals",
+  "origin": "real format, from copier/test_copier.py",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "XAUUSD",
+    "direction": "SELL",
+    "entry": {
+     "type": "MARKET",
+     "min": 3866.725,
+     "max": 3866.725
+    },
+    "stop_loss": 3876.725,
+    "take_profit": [
+     3862.725,
+     3858.725,
+     3854.725,
+     3850.725,
+     3846.725
+    ]
+   }
+  ]
+ },
+ {
+  "text": "Gold buy now around 4320, stop loss 4315, first target 4325, second target 4330.",
+  "origin": "project specification",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "XAUUSD",
+    "direction": "BUY",
+    "entry": {
+     "type": "MARKET",
+     "min": 4320,
+     "max": 4320
+    },
+    "stop_loss": 4315,
+    "take_profit": [
+     4325,
+     4330
+    ]
+   }
+  ]
+ },
+ {
+  "text": "BUY GOLD 3850.5\nSL 3840.5\nTP1 3854.5\nTP2: 3858.5",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "XAUUSD",
+    "direction": "BUY",
+    "entry": {
+     "type": "MARKET",
+     "min": 3850.5,
+     "max": 3850.5
+    },
+    "stop_loss": 3840.5,
+    "take_profit": [
+     3854.5,
+     3858.5
+    ]
+   }
+  ]
+ },
+ {
+  "text": "XAUUSD BUY 4320-4318\nSL 4312\nTP 4326 4332 4340",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "XAUUSD",
+    "direction": "BUY",
+    "entry": {
+     "type": "MARKET",
+     "min": 4318,
+     "max": 4320
+    },
+    "stop_loss": 4312,
+    "take_profit": [
+     4326,
+     4332,
+     4340
+    ]
+   }
+  ]
+ },
+ {
+  "text": "xau/usd sell limit @ 4,350.50 | sl 4,358 | tp 4,340 / 4,330",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "XAUUSD",
+    "direction": "SELL",
+    "entry": {
+     "type": "LIMIT",
+     "min": 4350.5,
+     "max": 4350.5
+    },
+    "stop_loss": 4358,
+    "take_profit": [
+     4340,
+     4330
+    ]
+   }
+  ]
+ },
+ {
+  "text": "Buy stop BTCUSD 98500 SL: 97200 TP: 101000",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "BTCUSD",
+    "direction": "BUY",
+    "entry": {
+     "type": "STOP",
+     "min": 98500,
+     "max": 98500
+    },
+    "stop_loss": 97200,
+    "take_profit": [
+     101000
+    ]
+   }
+  ]
+ },
+ {
+  "text": "EURUSD short 1.0850 S/L 1.0880 T.P 1.0800 (15m chart, RR 1:1.6)",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "EURUSD",
+    "direction": "SELL",
+    "entry": {
+     "type": "MARKET",
+     "min": 1.085,
+     "max": 1.085
+    },
+    "stop_loss": 1.088,
+    "take_profit": [
+     1.08
+    ],
+    "timeframe": "M15"
+   }
+  ]
+ },
+ {
+  "text": "GBP/JPY buy now 196.20 sl 195.60 tp1 196.80 tp2 197.40 risk 1% 0.05 lots",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "GBPJPY",
+    "direction": "BUY",
+    "entry": {
+     "type": "MARKET",
+     "min": 196.2,
+     "max": 196.2
+    },
+    "stop_loss": 195.6,
+    "take_profit": [
+     196.8,
+     197.4
+    ]
+   }
+  ]
+ },
+ {
+  "text": "US30 sell 42150, stop loss 42250, take profit 41950",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "US30",
+    "direction": "SELL",
+    "entry": {
+     "type": "MARKET",
+     "min": 42150,
+     "max": 42150
+    },
+    "stop_loss": 42250,
+    "take_profit": [
+     41950
+    ]
+   }
+  ]
+ },
+ {
+  "text": "NAS100 LONG now SL 21000 TP 21400",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "USTEC",
+    "direction": "BUY",
+    "entry": {
+     "type": "MARKET",
+     "min": null,
+     "max": null
+    },
+    "stop_loss": 21000,
+    "take_profit": [
+     21400
+    ]
+   }
+  ]
+ },
+ {
+  "text": "Gold buy now 4320 SL 4315 TP1 4325 TP2 4330. Move SL to entry after TP1.",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "XAUUSD",
+    "direction": "BUY",
+    "stop_loss": 4315,
+    "take_profit": [
+     4325,
+     4330
+    ]
+   }
+  ]
+ },
+ {
+  "text": "Buy gold now 4320 sl 4314 tp 4330\nSell EURUSD now 1.0850 sl 1.0880 tp 1.0800",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "XAUUSD",
+    "direction": "BUY",
+    "stop_loss": 4314,
+    "take_profit": [
+     4330
+    ]
+   },
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "EURUSD",
+    "direction": "SELL",
+    "stop_loss": 1.088,
+    "take_profit": [
+     1.08
+    ]
+   }
+  ]
+ },
+ {
+  "text": "SILVER SELL 48.20\nSL 48.90\nTP 47.10\nTP 46.50",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "XAGUSD",
+    "direction": "SELL",
+    "entry": {
+     "type": "MARKET",
+     "min": 48.2,
+     "max": 48.2
+    },
+    "stop_loss": 48.9,
+    "take_profit": [
+     47.1,
+     46.5
+    ]
+   }
+  ]
+ },
+ {
+  "text": "Buy zone: 4310 - 4315 gold, stop 4304, target 4330",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "XAUUSD",
+    "direction": "BUY",
+    "entry": {
+     "type": "MARKET",
+     "min": 4310,
+     "max": 4315
+    },
+    "stop_loss": 4304,
+    "take_profit": [
+     4330
+    ]
+   }
+  ]
+ },
+ {
+  "text": "Buy gold now 4320 tp 4330",
+  "note": "no stop: read as a trade, rejected later",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "XAUUSD",
+    "direction": "BUY",
+    "stop_loss": null,
+    "take_profit": [
+     4330
+    ]
+   }
+  ]
+ },
+ {
+  "text": "Sell gold now 4320 sl 4326",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "direction": "SELL",
+    "stop_loss": 4326,
+    "take_profit": []
+   }
+  ]
+ },
+ {
+  "text": "Buy Gold",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "XAUUSD",
+    "direction": "BUY",
+    "entry": null,
+    "stop_loss": null
+   }
+  ]
+ },
+ {
+  "text": "Gold buy 4320-25 sl 4312 tp 4340",
+  "clear": false,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "entry": {
+     "type": "MARKET",
+     "min": 4320,
+     "max": 4325
+    },
+    "stop_loss": 4312
+   }
+  ]
+ },
+ {
+  "text": "Buy now 4320 SL 4315 TP 4330",
+  "note": "no instrument",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": null,
+    "direction": "BUY",
+    "stop_loss": 4315
+   }
+  ]
+ },
+ {
+  "text": "Buy or sell gold 4320 sl 4315 tp 4330",
+  "clear": false,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "direction": null
+   }
+  ]
+ },
+ {
+  "text": "Gold buy now sl 50 pips tp 100 pips",
+  "clear": false,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "direction": "BUY",
+    "stop_loss": null,
+    "take_profit": []
+   }
+  ]
+ },
+ {
+  "text": "Buy gold at 4320, no sorry, 4322, stop loss 4315, target 4330",
+  "clear": false,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "entry": {
+     "type": "MARKET",
+     "min": 4322,
+     "max": 4322
+    },
+    "stop_loss": 4315
+   }
+  ]
+ },
+ {
+  "text": "If gold breaks 4330 we could buy, SL 4322, TP 4345",
+  "clear": false,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "direction": "BUY"
+   }
+  ]
+ },
+ {
+  "text": "Gold buy 4320 SL 4315 SL 4310 TP 4330",
+  "clear": false,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "stop_loss": 4315
+   }
+  ]
+ },
+ {
+  "text": "Looking to buy gold at 4300, sl 4292, tp 4320, wait for confirmation",
+  "clear": false,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "direction": "BUY"
+   }
+  ]
+ },
+ {
+  "text": "Move Stop Loss to breakeven.",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "SL_UPDATE",
+    "stop_to_breakeven": true,
+    "stop_loss": null
+   }
+  ]
+ },
+ {
+  "text": "SL to BE",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "SL_UPDATE",
+    "stop_to_breakeven": true
+   }
+  ]
+ },
+ {
+  "text": "Move stop loss to entry",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "SL_UPDATE",
+    "stop_to_breakeven": true
+   }
+  ]
+ },
+ {
+  "text": "Move Stop Loss to 4325.",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "SL_UPDATE",
+    "stop_to_breakeven": false,
+    "stop_loss": 4325
+   }
+  ]
+ },
+ {
+  "text": "New SL 4316 for gold",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "SL_UPDATE",
+    "instrument": "XAUUSD",
+    "stop_loss": 4316
+   }
+  ]
+ },
+ {
+  "text": "Gold buy move SL to 4325",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "SL_UPDATE",
+    "instrument": "XAUUSD",
+    "direction": "BUY",
+    "stop_loss": 4325
+   }
+  ]
+ },
+ {
+  "text": "Move SL to breakeven once TP1 hits",
+  "clear": false,
+  "events": [
+   {
+    "event_type": "SL_UPDATE",
+    "stop_to_breakeven": true
+   }
+  ]
+ },
+ {
+  "text": "Take Profit one reached.",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "TP_UPDATE",
+    "target_reached": 1,
+    "take_profit": []
+   }
+  ]
+ },
+ {
+  "text": "TP1 hit ✅ 🔥",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "TP_UPDATE",
+    "target_reached": 1
+   }
+  ]
+ },
+ {
+  "text": "TP2 smashed, close 50% and move SL to entry",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "TP_UPDATE",
+    "target_reached": 2
+   },
+   {
+    "event_type": "PARTIAL_CLOSE",
+    "close_percent": 50
+   },
+   {
+    "event_type": "SL_UPDATE",
+    "stop_to_breakeven": true
+   }
+  ]
+ },
+ {
+  "text": "Change TP to 4340",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "TP_UPDATE",
+    "take_profit": [
+     4340
+    ],
+    "target_reached": null
+   }
+  ]
+ },
+ {
+  "text": "SL 4316\nTP1 4330\nTP2 4340",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "SL_UPDATE",
+    "stop_loss": 4316
+   },
+   {
+    "event_type": "TP_UPDATE",
+    "take_profit": [
+     4330,
+     4340
+    ]
+   }
+  ]
+ },
+ {
+  "text": "New entry 4318",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "ENTRY_UPDATE",
+    "entry": {
+     "type": "MARKET",
+     "min": 4318,
+     "max": 4318
+    }
+   }
+  ]
+ },
+ {
+  "text": "Close 50 percent.",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "PARTIAL_CLOSE",
+    "close_percent": 50
+   }
+  ]
+ },
+ {
+  "text": "Close half now",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "PARTIAL_CLOSE",
+    "close_percent": 50
+   }
+  ]
+ },
+ {
+  "text": "Take partials here",
+  "clear": false,
+  "events": [
+   {
+    "event_type": "PARTIAL_CLOSE",
+    "close_percent": null
+   }
+  ]
+ },
+ {
+  "text": "Close Gold buy.",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "CLOSE_TRADE",
+    "instrument": "XAUUSD",
+    "direction": "BUY"
+   }
+  ]
+ },
+ {
+  "text": "Close all trades now",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "CLOSE_TRADE"
+   }
+  ]
+ },
+ {
+  "text": "Exit now guys",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "CLOSE_TRADE"
+   }
+  ]
+ },
+ {
+  "text": "SL hit, sorry guys",
+  "clear": false,
+  "events": [
+   {
+    "event_type": "CLOSE_TRADE"
+   }
+  ]
+ },
+ {
+  "text": "Cancel previous setup.",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "CANCEL_SIGNAL"
+   }
+  ]
+ },
+ {
+  "text": "Ignore the last gold signal",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "CANCEL_SIGNAL",
+    "instrument": "XAUUSD"
+   }
+  ]
+ },
+ {
+  "text": "Gold sell limit cancelled",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "CANCEL_SIGNAL",
+    "instrument": "XAUUSD",
+    "direction": "SELL"
+   }
+  ]
+ },
+ {
+  "text": "Gold is looking bullish today",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "COMMENTARY"
+   }
+  ]
+ },
+ {
+  "text": "Buyers are stepping in, buying pressure is strong on gold",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "COMMENTARY"
+   }
+  ]
+ },
+ {
+  "text": "I might buy gold later",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "COMMENTARY"
+   }
+  ]
+ },
+ {
+  "text": "Don't buy gold now",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "COMMENTARY"
+   }
+  ]
+ },
+ {
+  "text": "Do not close the trade yet",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "COMMENTARY"
+   }
+  ]
+ },
+ {
+  "text": "Should we sell gold here?",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "COMMENTARY"
+   }
+  ]
+ },
+ {
+  "text": "Wait for a 1h candle close above 4330",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "COMMENTARY"
+   }
+  ]
+ },
+ {
+  "text": "Yesterday we sold gold at 4350 and closed at 4330, +200 pips",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "COMMENTARY"
+   }
+  ]
+ },
+ {
+  "text": "Resistance at 4350, support at 4300",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "COMMENTARY"
+   }
+  ]
+ },
+ {
+  "text": "Good morning everyone! Live at 14:30 today",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "COMMENTARY"
+   }
+  ]
+ },
+ {
+  "text": "Join VIP for 90% accurate signals, 5000 members",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "COMMENTARY"
+   }
+  ]
+ },
+ {
+  "text": "Gold long term looks good to me",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "COMMENTARY"
+   }
+  ]
+ },
+ {
+  "text": "GOLD BUY NOW @ 4320.5 / 4317\n\nTP 1: 4323\nTP 2: 4326\nTP 3: OPEN\n\nSL: 4312\n\nUse proper money management",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "XAUUSD",
+    "direction": "BUY",
+    "stop_loss": 4312,
+    "take_profit": [
+     4323,
+     4326
+    ],
+    "entry": {
+     "type": "MARKET",
+     "min": 4317,
+     "max": 4320.5
+    }
+   }
+  ]
+ },
+ {
+  "text": "🚨 XAUUSD | SELL ZONE 4350 - 4353 🚨 STOP LOSS 4358 TARGETS 4345, 4340, 4330",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "XAUUSD",
+    "direction": "SELL",
+    "stop_loss": 4358,
+    "take_profit": [
+     4345,
+     4340,
+     4330
+    ],
+    "entry": {
+     "type": "MARKET",
+     "min": 4350,
+     "max": 4353
+    }
+   }
+  ]
+ },
+ {
+  "text": "Gold SL 4315, TP 4330, buy at 4320",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "XAUUSD",
+    "direction": "BUY",
+    "stop_loss": 4315,
+    "take_profit": [
+     4330
+    ],
+    "entry": {
+     "type": "MARKET",
+     "min": 4320,
+     "max": 4320
+    }
+   }
+  ]
+ },
+ {
+  "text": "Pair: EURUSD\nType: Sell Limit\nEntry: 1.0850\nSL: 1.0880\nTP: 1.0800",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "EURUSD",
+    "direction": "SELL",
+    "stop_loss": 1.088,
+    "take_profit": [
+     1.08
+    ],
+    "entry": {
+     "type": "LIMIT",
+     "min": 1.085,
+     "max": 1.085
+    }
+   }
+  ]
+ },
+ {
+  "text": "BTC long 98000 SL 97000 TP 99000 100000 leverage 10x",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "BTCUSD",
+    "direction": "BUY",
+    "stop_loss": 97000,
+    "take_profit": [
+     99000,
+     100000
+    ]
+   }
+  ]
+ },
+ {
+  "text": "BTC buy 98.5k sl 97k tp 100k",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "BTCUSD",
+    "direction": "BUY",
+    "stop_loss": 97000,
+    "take_profit": [
+     100000
+    ],
+    "entry": {
+     "type": "MARKET",
+     "min": 98500,
+     "max": 98500
+    }
+   }
+  ]
+ },
+ {
+  "text": "USDJPY buy 155.20 sl 154.80 tp 155.60,156.00",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "USDJPY",
+    "direction": "BUY",
+    "stop_loss": 154.8,
+    "take_profit": [
+     155.6,
+     156
+    ]
+   }
+  ]
+ },
+ {
+  "text": "Buy gold 4320 sl 4315 tp 4325 on 05/12/2026",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "XAUUSD",
+    "direction": "BUY",
+    "stop_loss": 4315,
+    "take_profit": [
+     4325
+    ]
+   }
+  ]
+ },
+ {
+  "text": "Buy XAUUSD 2 positions at 4320 SL 4315 TP 4330",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "XAUUSD",
+    "direction": "BUY",
+    "stop_loss": 4315,
+    "take_profit": [
+     4330
+    ],
+    "entry": {
+     "type": "MARKET",
+     "min": 4320,
+     "max": 4320
+    }
+   }
+  ]
+ },
+ {
+  "text": "Gold buy Entry 1: 4320 Entry 2: 4316 sl 4310 tp 4330",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "XAUUSD",
+    "direction": "BUY",
+    "stop_loss": 4310,
+    "take_profit": [
+     4330
+    ],
+    "entry": {
+     "type": "MARKET",
+     "min": 4316,
+     "max": 4320
+    }
+   }
+  ]
+ },
+ {
+  "text": "buy gold now sl 4315 tp 4330 not 4335",
+  "clear": false,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "XAUUSD",
+    "direction": "BUY",
+    "stop_loss": 4315,
+    "take_profit": [
+     4330
+    ]
+   }
+  ]
+ },
+ {
+  "text": "sell gold 4350 sl 4357 tp 4340 (cancelled)",
+  "clear": false,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "XAUUSD",
+    "direction": "SELL",
+    "stop_loss": 4357,
+    "take_profit": [
+     4340
+    ]
+   }
+  ]
+ },
+ {
+  "text": "My gold sell from 4350 SL 4357 hit TP 4340, congrats",
+  "clear": false,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "XAUUSD",
+    "direction": "SELL",
+    "stop_loss": 4357,
+    "take_profit": [
+     4340
+    ]
+   }
+  ]
+ },
+ {
+  "text": "XAUUSD 4320 is a good buy, SL below 4310",
+  "clear": false,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "XAUUSD",
+    "direction": "BUY",
+    "stop_loss": 4310,
+    "take_profit": []
+   }
+  ]
+ },
+ {
+  "text": "Buy gold only above 4330, sl 4322 tp 4345",
+  "clear": false,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "instrument": "XAUUSD",
+    "direction": "BUY",
+    "stop_loss": 4322,
+    "take_profit": [
+     4345
+    ]
+   }
+  ]
+ },
+ {
+  "text": "we don't have a buy, sell gold 4350 sl 4357 tp 4340",
+  "clear": false,
+  "events": [
+   {
+    "event_type": "NEW_TRADE",
+    "direction": null
+   }
+  ]
+ },
+ {
+  "text": "Gold buy signal: not valid anymore",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "CANCEL_SIGNAL",
+    "instrument": "XAUUSD",
+    "direction": "BUY"
+   }
+  ]
+ },
+ {
+  "text": "gold buy running +60 pips, tp1 done, hold rest with sl entry",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "TP_UPDATE",
+    "target_reached": 1
+   },
+   {
+    "event_type": "SL_UPDATE",
+    "stop_to_breakeven": true
+   }
+  ]
+ },
+ {
+  "text": "Gold tp1 4325 hit, moving sl to be",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "TP_UPDATE",
+    "target_reached": 1
+   },
+   {
+    "event_type": "SL_UPDATE",
+    "stop_to_breakeven": true
+   }
+  ]
+ },
+ {
+  "text": "Signal update: gold sl move 4322 now",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "SL_UPDATE",
+    "stop_loss": 4322
+   }
+  ]
+ },
+ {
+  "text": "We are closing gold here",
+  "clear": false,
+  "events": [
+   {
+    "event_type": "CLOSE_TRADE",
+    "instrument": "XAUUSD"
+   }
+  ]
+ },
+ {
+  "text": "If gold drops below 4310, close the trade",
+  "clear": false,
+  "events": [
+   {
+    "event_type": "CLOSE_TRADE"
+   }
+  ]
+ },
+ {
+  "text": "close 30% at 4330",
+  "clear": false,
+  "events": [
+   {
+    "event_type": "PARTIAL_CLOSE",
+    "close_percent": 30
+   }
+  ]
+ },
+ {
+  "text": "book profits now",
+  "clear": false,
+  "events": [
+   {
+    "event_type": "PARTIAL_CLOSE",
+    "close_percent": null
+   }
+  ]
+ },
+ {
+  "text": "Hold gold, don't move SL yet",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "COMMENTARY"
+   }
+  ]
+ },
+ {
+  "text": "Today 3 signals: gold buy +50, eurusd sell +20",
+  "clear": true,
+  "events": [
+   {
+    "event_type": "COMMENTARY"
+   }
+  ]
+ }
+]

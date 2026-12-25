@@ -11,6 +11,8 @@ const FIELDS: { key: NumberKey; label: string; unit: string; help: string; max: 
   { key: 'maxOpenTrades', label: 'Open trades', unit: 'trades', help: 'The most positions open at once.', max: 20, step: 1 },
   { key: 'maxCombinedRiskPct', label: 'Combined open risk', unit: '% of equity', help: 'Total loss if every open trade hits its stop.', max: 10, step: 0.01 },
   { key: 'maxSpreadPctOfStop', label: 'Maximum spread', unit: '% of stop distance', help: 'A signal is rejected when the spread is wider.', max: 100, step: 0.1 },
+  { key: 'marketSignalMinutes', label: 'Market signal lifetime', unit: 'minutes', help: 'A signal to enter now expires after this.', max: 240, step: 1 },
+  { key: 'pendingSignalHours', label: 'Pending signal lifetime', unit: 'hours', help: 'A limit or stop order signal expires after this.', max: 168, step: 1 },
 ];
 
 export default function RiskPage() {
@@ -44,7 +46,7 @@ export default function RiskPage() {
   return (
     <>
       <h1 className="text-lg font-semibold">Risk limits</h1>
-      <p className="mt-1 max-w-prose text-dim">Saved limits will apply to every order. A signal without a stop loss, or a duplicate, is always rejected and cannot be allowed here.</p>
+      <p className="mt-1 max-w-prose text-dim">Signal lifetimes and blocked instruments apply now. The other limits apply once trading exists. A signal without a stop loss, or a duplicate, is always rejected and cannot be allowed here.</p>
       {/* Remounts when limits change elsewhere, so the form never shows old values. */}
       <form key={JSON.stringify(risk)} onSubmit={submit} className="panel mt-4 max-w-3xl">
         <div className="divide-y divide-line">

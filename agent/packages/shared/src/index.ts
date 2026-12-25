@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export * from './signals.js';
+
 /** Modes the running system can be in. LIVE is deliberately not a member. */
 export const TRADING_MODES = ['MONITORING', 'DEMO_AUTO'] as const;
 export type TradingMode = (typeof TRADING_MODES)[number];
@@ -26,6 +28,10 @@ export const riskConfigSchema = z
     maxCombinedRiskPct: pct(10),
     /** Maximum spread as a percentage of the entry-to-stop distance. */
     maxSpreadPctOfStop: pct(100),
+    /** A signal to enter at market is too old after this. */
+    marketSignalMinutes: z.number().int().min(1).max(240),
+    /** A limit or stop order signal is too old after this. */
+    pendingSignalHours: z.number().int().min(1).max(168),
     /** Broker symbols that must never be traded. */
     blockedInstruments: z
       .array(z.string().trim().toUpperCase().regex(/^[A-Z0-9._#-]{2,32}$/, 'Use broker symbols such as XAUUSD'))
@@ -49,6 +55,8 @@ export const DEFAULT_RISK: RiskConfig = {
   maxOpenTrades: 2,
   maxCombinedRiskPct: 0.5,
   maxSpreadPctOfStop: 20,
+  marketSignalMinutes: 15,
+  pendingSignalHours: 24,
   blockedInstruments: [],
 };
 
@@ -98,6 +106,7 @@ export interface Overview {
     dailyPnl: number | null;
   };
   trades: { total: number; winning: number; losing: number; openPositions: number };
+  openApprovals: number;
   settings: SystemSettings;
   components: ComponentStatus[];
   recent: LogEntry[];
@@ -118,4 +127,6 @@ export const credentialsSchema = z
 
 export type RealtimeEvent =
   | { type: 'settings'; payload: SystemSettings }
-  | { type: 'log'; payload: LogEntry };
+  | { type: 'log'; payload: LogEntry }
+  /** Signals, messages or approvals changed: read them again. */
+  | { type: 'signals' };

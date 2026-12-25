@@ -30,7 +30,7 @@ export function systemRoutes(app: FastifyInstance, d: { db: Db; bus: Bus; settin
   });
 
   app.get('/api/overview', viewer, async (): Promise<Overview> => {
-    const [settings, infrastructure, integrations, recent, trades] = await Promise.all([
+    const [settings, infrastructure, integrations, recent, trades, approvals] = await Promise.all([
       getSettings(d.db),
       checkInfrastructure(d.db, d.bus),
       listIntegrations(d.db),
@@ -42,10 +42,12 @@ export function systemRoutes(app: FastifyInstance, d: { db: Db; bus: Bus; settin
                 count(*) FILTER (WHERE closed_at IS NOT NULL AND realized_pnl < 0)::int AS losing,
                 count(*) FILTER (WHERE closed_at IS NULL)::int AS "openPositions"
          FROM positions WHERE environment = 'PAPER'`),
+      d.db.query<{ n: number }>('SELECT count(*)::int AS n FROM approvals WHERE decision IS NULL'),
     ]);
     return {
       account: { environment: null, currency: null, balance: null, equity: null, freeMargin: null, dailyPnl: null },
       trades: trades.rows[0]!,
+      openApprovals: approvals.rows[0]!.n,
       settings,
       components: [...infrastructure, ...integrations],
       recent,

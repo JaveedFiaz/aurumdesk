@@ -4,7 +4,7 @@
 Telegram / YouTube / WhatsApp            (Phases 3-5)
         |  raw events, stored unchanged
         v
-  AI extraction --> strict schema check  (Phase 2)   the model only proposes data
+  rules, then optional AI                (Phase 2)   readers only propose data
         v
   deterministic validation + risk engine (Phases 2, 6)
         |-- unclear --> approval centre
@@ -20,6 +20,7 @@ Browser <--HTTP + WebSocket--> API --> PostgreSQL (source of truth)
 | `packages/shared` | Types and validation used by the API and dashboard |
 | `apps/api` | API (`server.ts`) and background worker (`worker.ts`), two separate processes |
 | `apps/api/migrations` | Database schema. Applied files are never edited; add a new one |
+| `apps/api/src/signals` | Signal engine: `rules.ts` and `ai.ts` read, `validate.ts` checks, `engine.ts` matches, stores and decides |
 | `apps/web` | Next.js dashboard, exported as static files and served by the API |
 | `services/media` | Python speech and chart analysis, added in Phase 4 |
 | `scripts`, `e2e` | Windows scripts, browser test |
@@ -29,6 +30,8 @@ Browser <--HTTP + WebSocket--> API --> PostgreSQL (source of truth)
 - **No live trading.** The mode, orders and positions have database constraints that allow only paper and demo.
 - **The model never trades.** It outputs data; ordinary tested code decides and executes.
 - **One order per intent.** `orders.execution_key` is unique. An order whose result is unknown becomes `UNCERTAIN` and is reconciled, never resent.
+- **One path for every message.** Sources call `SignalEngine.ingest`; only the worker processes. Order is by arrival, and a row in `extractions` makes each message count exactly once.
+- **Doubt goes to a person.** The engine never picks between conflicting signals or guesses which signal an update means. An approval applies only to the version that was on screen.
 - **Permanent history.** Triggers block changing or deleting source messages, signal events, deals and logs. An edited message is a new revision.
 - **This PC only.** The port is bound to 127.0.0.1. Requests with an unknown host or origin are refused.
 - **PostgreSQL decides, Redis helps.** Controls such as the emergency stop work while Redis is down.

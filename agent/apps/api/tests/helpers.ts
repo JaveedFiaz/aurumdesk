@@ -23,11 +23,11 @@ export async function freshDb() {
   return db;
 }
 
-export async function startApp(opts: { executionAvailable?: boolean; redisUrl?: string } = {}) {
+export async function startApp(opts: { executionAvailable?: boolean; redisUrl?: string; aiBaseUrl?: string } = {}) {
   const db = await freshDb();
   const bus = new Bus(opts.redisUrl ?? TEST_REDIS);
   if (!opts.redisUrl) await new Promise<void>((r) => (bus.redis.status === 'ready' ? r() : bus.redis.once('ready', () => r())));
-  const app = await buildApp({ config: testConfig(), db, bus, executionAvailable: opts.executionAvailable });
+  const app = await buildApp({ config: testConfig(), db, bus, executionAvailable: opts.executionAvailable, aiBaseUrl: opts.aiBaseUrl });
   return { app, db, bus, close: async () => { await app.close(); bus.close(); await db.end(); } };
 }
 

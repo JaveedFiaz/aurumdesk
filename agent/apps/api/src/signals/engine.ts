@@ -1,0 +1,439 @@
+import { createHash } from 'node:crypto';
+import type { ExtractedEvent, Reason, RiskConfig, Signal, SignalEdit, SignalLevels, SignalStatus, Source } from '@agent/shared';
+import { audit, writeAudit, type AuditInput } from '../audit.js';
+import type { Bus } from '../bus.js';
+import { isConnectionError, transaction, type Db, type Queryable } from '../db/index.js';
+import { HttpError } from '../errors.js';
+import { getSettings } from '../settings.js';
+import type { AiOptions } from './ai.js';
+import { extract, type Extraction } from './extract.js';
+import { findSignals, levelsOf, OPEN, type StoredSignal } from './store.js';
+import { dedupeKey, expiryOf, statusFor, validate } from './validate.js';
+
+const DUPLICATE_HOURS = 6;
+/** Signals for one instrument this close together are compared with each other. */
+const RELATED_MINUTES = 30;
+/** How long a signal rejected for having no stop can still be completed by a follow-up message. */
+const COMPLETION_MINUTES = 10;
+const UPDATE_DAYS = 7;
+const MAX_ATTEMPTS = 5;
+
+export interface Incoming {
+  source: Source;
+  channelId: string;
+  externalId: string;
+  text: string;
+  occurredAt: Date;
+  /** External id of the message this one replies to. */
+  replyTo?: string;
+}
+
+interface SourceEvent { id: string; source: Source; channel_id: string; external_id: string; revision: number; body: string | null; raw: { replyTo?: string }; occurred_at: Date }
+interface Context { tx: Queryable; source: SourceEvent; risk: RiskConfig; logs: AuditInput[]; extractor: string }
+
+const describe = (s: SignalLevels) => `${s.direction ?? 'Unclear'} ${s.instrument ?? 'unknown instrument'}`;
+const confirm = (code: string, message: string): Reason => ({ level: 'CONFIRM', code, message });
+const lockSignals = (tx: Queryable) => tx.query("SELECT pg_advisory_xact_lock(hashtext('aurumdesk-agent:signals'))");
+
+export class SignalEngine {
+  private readonly attempts = new Map<string, number>();
+  private draining: Promise<void> | null = null;
+  private again = false;
+
+  constructor(
+    private readonly db: Db,
+    private readonly bus: Bus,
+    /** Returns the AI settings when the AI reader is on, else null. */
+    private readonly ai: () => Promise<AiOptions | null> = async () => null,
+    private readonly onAiResult: (error: string | null) => Promise<void> = async () => {},
+  ) {}
+
+  /** Stores a message exactly as received. A repeat is ignored; a changed text becomes a new revision. */
+  async ingest(m: Incoming): Promise<{ id: string; isNew: boolean }> {
+    const hash = createHash('sha256').update(m.text).digest('hex');
+    return transaction(this.db, async (tx) => {
+      await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`message:${m.source}:${m.channelId}:${m.externalId}`]);
+      const { rows } = await tx.query<{ id: string; revision: number; content_hash: string }>(
+        'SELECT id, revision, content_hash FROM source_events WHERE source=$1 AND channel_id=$2 AND external_id=$3 ORDER BY revision DESC LIMIT 1',
+        [m.source, m.channelId, m.externalId]);
+      const last = rows[0];
+      if (last?.content_hash === hash) return { id: last.id, isNew: false };
+      const inserted = await tx.query<{ id: string }>(
+        `INSERT INTO source_events (source, channel_id, external_id, revision, kind, body, content_hash, raw, occurred_at)
+         VALUES ($1,$2,$3,$4,'TEXT',$5,$6,$7,$8) RETURNING id`,
+        [m.source, m.channelId, m.externalId, last ? last.revision + 1 : 0, m.text, hash, m.replyTo ? { replyTo: m.replyTo } : {}, m.occurredAt]);
+      return { id: inserted.rows[0]!.id, isNew: true };
+    });
+  }
+
+  /** Processes everything waiting, oldest first. Overlapping calls share one run. */
+  drain(): Promise<void> {
+    if (this.draining) { this.again = true; return this.draining; }
+    this.draining = (async () => {
+      do {
+        this.again = false;
+        await this.expire();
+        for (let next; (next = await this.nextWaiting()); ) if (!(await this.attempt(next))) return;
+      } while (this.again);
+    })().finally(() => { this.draining = null; });
+    return this.draining;
+  }
+
+  private async nextWaiting(): Promise<SourceEvent | undefined> {
+    return (await this.db.query<SourceEvent>(
+      `SELECT e.id, e.source, e.channel_id, e.external_id, e.revision, e.body, e.raw, e.occurred_at FROM source_events e
+       WHERE NOT EXISTS (SELECT 1 FROM extractions x WHERE x.source_event_id = e.id) ORDER BY e.seq LIMIT 1`)).rows[0];
+  }
+
+  /** False means stop for now and retry later, so that a later message never overtakes this one. */
+  private async attempt(event: SourceEvent): Promise<boolean> {
+    try {
+      const ai = await this.ai();
+      const extraction = await extract(event.body ?? '', ai);
+      if (ai && (extraction.aiError || extraction.extractor !== 'rules')) await this.onAiResult(extraction.aiError ?? null);
+      await this.apply(event, extraction);
+      this.attempts.delete(event.id);
+      return true;
+    } catch (e) {
+      if (isConnectionError(e)) throw e;
+      const n = (this.attempts.get(event.id) ?? 0) + 1;
+      this.attempts.set(event.id, n);
+      console.error(`[signals] message ${event.id}, attempt ${n}:`, e);
+      if (n < MAX_ATTEMPTS) return false;
+      // One message that can never be processed must not block all later ones.
+      await this.db.query("INSERT INTO extractions (source_event_id, extractor, events, details) VALUES ($1,'failed','[]',$2) ON CONFLICT DO NOTHING", [event.id, { error: (e as Error).message }]);
+      await audit(this.db, this.bus, { level: 'ERROR', category: 'AI', event: 'MESSAGE_FAILED', message: 'A message could not be processed and was skipped', data: { sourceEventId: event.id, reason: (e as Error).message } });
+      this.attempts.delete(event.id);
+      return true;
+    }
+  }
+
+  private async apply(source: SourceEvent, x: Extraction): Promise<void> {
+    const logs: AuditInput[] = [];
+    const entries = await transaction(this.db, async (tx) => {
+      await lockSignals(tx);
+      const claimed = await tx.query('INSERT INTO extractions (source_event_id, extractor, events, details) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING 1',
+        [source.id, x.extractor, JSON.stringify(x.events), x.aiError ? { aiError: x.aiError } : {}]);
+      if (!claimed.rows.length) return [];
+      if (x.aiError) logs.push({ level: 'WARN', category: 'AI', event: 'AI_FAILED', message: `${x.aiError} The rules were used instead.` });
+      const c: Context = { tx, source, risk: (await getSettings(tx)).risk, logs, extractor: x.extractor };
+      if (!(source.revision > 0 && await this.applyEdit(c, x.events))) {
+        for (const e of x.events) await this.applyEvent(c, e);
+      }
+      const written = [];
+      for (const l of logs) written.push(await writeAudit(tx, { ...l, data: { ...l.data, sourceEventId: source.id } }));
+      return written;
+    });
+    for (const payload of entries) this.bus.publish({ type: 'log', payload });
+    this.bus.publish({ type: 'signals' });
+  }
+
+  private async applyEvent(c: Context, e: ExtractedEvent): Promise<void> {
+    if (e.event_type === 'NEW_TRADE') return this.newTrade(c, e);
+    if (e.event_type === 'COMMENTARY') return;
+    if (e.event_type === 'UNKNOWN') {
+      await this.record(c, null, e.event_type, { event: e });
+      c.logs.push({ level: 'WARN', category: 'SIGNAL', event: 'MESSAGE_UNCLEAR', message: 'A message looks like an instruction but could not be understood' });
+      return;
+    }
+    return this.update(c, e);
+  }
+
+  // ---- New trades -------------------------------------------------------
+
+  private async newTrade(c: Context, e: ExtractedEvent): Promise<void> {
+    const levels: SignalLevels = {
+      instrument: e.instrument, direction: e.direction, entryType: e.entry?.type ?? null, entryMin: e.entry?.min ?? null,
+      entryMax: e.entry?.max ?? null, stopLoss: e.stop_loss, takeProfit: e.take_profit,
+    };
+    const reasons = validate(levels, { risk: c.risk, ambiguities: e.ambiguities, confidence: e.extraction_confidence });
+    reasons.push(...await this.compare(c, levels));
+    const expires = expiryOf(c.source.occurred_at, levels.entryType, c.risk);
+    let status: SignalStatus = statusFor(reasons);
+    if (status !== 'REJECTED' && expires.getTime() <= Date.now()) {
+      status = 'EXPIRED';
+      reasons.unshift({ level: 'REJECT', code: 'expired', message: 'The message was already too old when it arrived.' });
+    }
+    // PostgreSQL requires max >= min, which the readers guarantee.
+    const { rows } = await c.tx.query<{ id: string }>(
+      `INSERT INTO signals (source_event_id, source, instrument, direction, entry_type, entry_min, entry_max, stop_loss, take_profit, timeframe,
+         confidence, status, status_reasons, extraction, dedupe_key, signalled_at, expires_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
+      [c.source.id, c.source.source, levels.instrument, levels.direction, levels.entryType, levels.entryMin, levels.entryMax, levels.stopLoss, levels.takeProfit,
+        e.timeframe, e.extraction_confidence, status, JSON.stringify(reasons), { extractor: c.extractor, event: e }, dedupeKey(levels), c.source.occurred_at, expires]);
+    const id = rows[0]!.id;
+    await this.record(c, id, 'NEW_TRADE', { levels, status, reasons });
+    if (status === 'NEEDS_APPROVAL') await this.ask(c, id, reasons, e);
+    this.report(c, { ...levels, id }, status, reasons);
+  }
+
+  /** Compares with recent signals from every source; pasted test messages only with each other. Never picks one of two that disagree. */
+  private async compare(c: Context, levels: SignalLevels, exceptId?: string): Promise<Reason[]> {
+    if (!levels.instrument || !levels.direction) return [];
+    const at = c.source.occurred_at;
+    const all = (await findSignals(c.tx, `s.instrument = $1 AND s.status = ANY($2) AND s.signalled_at BETWEEN $3::timestamptz - make_interval(hours => $4) AND $3::timestamptz + interval '1 hour'
+       AND (s.source = 'REPLAY') = ($5 = 'REPLAY')
+       ORDER BY s.signalled_at DESC`, [levels.instrument, [...OPEN, 'REJECTED', 'CANCELLED', 'CLOSED'], at, DUPLICATE_HOURS, c.source.source])).filter((s) => s.id !== exceptId);
+    const recent = all.filter((s) => OPEN.includes(s.status));
+    const twin = recent.find((s) => dedupeKey(s) === dedupeKey(levels));
+    if (twin) return [{ level: 'REJECT', code: 'duplicate', message: `The same trade was already received from ${twin.source.toLowerCase()} at ${twin.signalledAt.slice(11, 16)} UTC.` }];
+
+    const reasons: Reason[] = [];
+    // A late copy must not bring back a trade that you or the presenter already ended.
+    const ended = all.find((s) => !OPEN.includes(s.status) && dedupeKey(s) === dedupeKey(levels));
+    if (ended?.reasons.some((r) => r.code === 'rejected_by_user')) return [{ level: 'REJECT', code: 'duplicate', message: 'You already rejected this same trade.' }];
+    if (ended && ended.status !== 'REJECTED') reasons.push(confirm('already_ended', `The same trade was already ${ended.status.toLowerCase()}.`));
+    for (const s of recent.filter((r) => Math.abs(at.getTime() - Date.parse(r.signalledAt)) <= RELATED_MINUTES * 60_000)) {
+      const who = s.source === c.source.source ? 'An earlier signal' : `A signal from ${s.source.toLowerCase()}`;
+      if (s.direction && s.direction !== levels.direction) {
+        reasons.push(confirm('conflict_direction', `${who} says ${s.direction.toLowerCase()} ${s.instrument}.`));
+        // The earlier signal is in doubt too, until a person decides.
+        if (s.status === 'PENDING') await this.change(c, s, levelsOf(s), 'NEEDS_APPROVAL', [...s.reasons, confirm('conflict_direction', `A later signal says ${levels.direction.toLowerCase()} ${s.instrument}.`)], 'STATUS_CHANGE');
+      } else if (s.direction) {
+        reasons.push(confirm('conflict_levels', `${who} for the same trade has different prices: ${summary(s)}.`));
+      }
+    }
+    return reasons;
+  }
+
+  // ---- Updates ----------------------------------------------------------
+
+  private async update(c: Context, e: ExtractedEvent): Promise<void> {
+    const { source } = c;
+    const matches = (s: StoredSignal) => (!e.instrument || s.instrument === e.instrument) && (!e.direction || s.direction === e.direction);
+    const givesPrice = e.stop_loss !== null || e.take_profit.length > 0;
+    const all = (await findSignals(c.tx, `s.signalled_at BETWEEN $1::timestamptz - make_interval(days => $2) AND $1::timestamptz
+        AND (s.source = 'REPLAY') = ($6 = 'REPLAY')
+        AND (s.status = ANY($3) OR ($4 AND s.status = 'REJECTED' AND s.signalled_at > $1::timestamptz - make_interval(mins => $5)
+          AND s.status_reasons @> '[{"code":"stop_missing"}]' AND jsonb_array_length(jsonb_path_query_array(s.status_reasons, '$[*] ? (@.level == "REJECT")')) = 1))
+        ORDER BY s.signalled_at DESC, s.created_at DESC`,
+    [source.occurred_at, UPDATE_DAYS, OPEN, givesPrice, COMPLETION_MINUTES, source.source]));
+
+    const sameChannel = all.filter((s) => s.source === source.source && s.channelId === source.channel_id);
+    const replied = source.raw.replyTo ? sameChannel.filter((s) => s.externalId === source.raw.replyTo) : [];
+    const doubts = e.ambiguities.map((a) => confirm('ambiguous', a));
+    let candidates = replied.filter(matches);
+    if (replied.length && !candidates.length) {
+      candidates = replied;
+      doubts.push(confirm('reply_mismatch', 'The message names a different trade from the one it replies to.'));
+    }
+    if (!replied.length) {
+      candidates = sameChannel.filter(matches);
+      if (!candidates.length) {
+        candidates = all.filter((s) => s.source !== source.source || s.channelId !== source.channel_id).filter(matches);
+        if (candidates.length) doubts.push(confirm('other_source', 'The update came from a different source than the signal.'));
+      }
+    }
+
+    if (!candidates.length) {
+      await this.record(c, null, e.event_type, { event: e, matched: 0 });
+      c.logs.push({ level: 'WARN', category: 'SIGNAL', event: 'UPDATE_UNMATCHED', message: `${updateText(e)}: no open signal matches` });
+      return;
+    }
+    if (candidates.length > 1) doubts.push(confirm('several_matches', `${candidates.length} open signals match this update.`));
+    if (!doubts.length) doubts.push(...riskDoubts(candidates[0]!, e));
+    if (doubts.length) {
+      await c.tx.query(`INSERT INTO approvals (kind, source_event_id, candidate_ids, reasons, proposed) VALUES ('UPDATE',$1,$2,$3,$4)`,
+        [source.id, candidates.map((s) => s.id), JSON.stringify(doubts), e]);
+      await this.record(c, null, e.event_type, { event: e, candidates: candidates.map((s) => s.id) });
+      c.logs.push({ level: 'WARN', category: 'SIGNAL', event: 'UPDATE_NEEDS_APPROVAL', message: `${updateText(e)}: needs your decision` });
+      return;
+    }
+    await this.applyUpdate(c, candidates[0]!, e);
+  }
+
+  private async applyUpdate(c: Context, s: StoredSignal, e: ExtractedEvent): Promise<void> {
+    c.logs.push({ category: 'SIGNAL', event: 'SIGNAL_UPDATED', message: `${updateText(e)}: applied to ${describe(s)}`, data: { signalId: s.id } });
+    if (e.event_type === 'CANCEL_SIGNAL' || (e.event_type === 'CLOSE_TRADE' && s.status !== 'EXECUTED')) {
+      const status = e.event_type === 'CANCEL_SIGNAL' ? 'CANCELLED' : 'CLOSED';
+      return this.change(c, s, levelsOf(s), status, s.reasons, e.event_type, e);
+    }
+    const levels = levelsOf(s);
+    if (e.entry) Object.assign(levels, { entryMin: e.entry.min, entryMax: e.entry.max });
+    if (e.stop_loss !== null) levels.stopLoss = e.stop_loss;
+    if (e.take_profit.length) levels.takeProfit = e.take_profit;
+    // Acting on the open position itself is the paper and broker engines' job (Phases 7 and 8).
+    if (s.status === 'EXECUTED') return this.change(c, s, levels, 'EXECUTED', s.reasons, e.event_type, e);
+
+    const reasons = validate(levels, { risk: c.risk, ambiguities: s.event.ambiguities, confidence: s.confidence });
+    // Comparisons with other signals still stand.
+    reasons.push(...s.reasons.filter((r) => ['conflict_direction', 'conflict_levels', 'already_ended', 'moved_on', 'edited'].includes(r.code)));
+    if (e.stop_to_breakeven || e.target_reached !== null || e.event_type === 'PARTIAL_CLOSE') {
+      if (!reasons.some((r) => r.code === 'moved_on')) reasons.push(confirm('moved_on', 'The presenter is already managing this trade, so its entry has probably passed.'));
+    }
+    if (s.status === 'REJECTED') reasons.push(confirm('completed_later', 'The stop loss came in a later message.'));
+    await this.change(c, s, levels, statusFor(reasons), reasons, e.event_type, e);
+  }
+
+  // ---- Edited messages --------------------------------------------------
+
+  /** Returns false when the edit should be read like a new message. */
+  private async applyEdit(c: Context, events: ExtractedEvent[]): Promise<boolean> {
+    const { source } = c;
+    const earlier = await findSignals(c.tx, 'e.source = $1 AND e.channel_id = $2 AND e.external_id = $3 AND s.status = ANY($4)',
+      [source.source, source.channel_id, source.external_id, OPEN]);
+    if (!earlier.length) return false;
+    c.logs.push({ category: 'SIGNAL', event: 'MESSAGE_EDITED', message: `The message behind ${earlier.map(describe).join(' and ')} was edited` });
+
+    const trades = events.filter((e) => e.event_type === 'NEW_TRADE');
+    const e = trades[0];
+    const only = earlier[0]!;
+    if (earlier.length === 1 && trades.length === 1 && events.length === 1 && only.status !== 'EXECUTED' && e) {
+      const levels: SignalLevels = {
+        instrument: e.instrument, direction: e.direction, entryType: e.entry?.type ?? null, entryMin: e.entry?.min ?? null,
+        entryMax: e.entry?.max ?? null, stopLoss: e.stop_loss, takeProfit: e.take_profit,
+      };
+      if (dedupeKey(levels) === dedupeKey(only)) return true; // Only the wording changed.
+      const reasons = validate(levels, { risk: c.risk, ambiguities: e.ambiguities, confidence: e.extraction_confidence });
+      reasons.push(...await this.compare(c, levels, only.id));
+      await c.tx.query('UPDATE signals SET extraction = $2, confidence = $3 WHERE id = $1', [only.id, { extractor: c.extractor, event: e }, e.extraction_confidence]);
+      await this.change(c, only, levels, statusFor(reasons), reasons, 'STATUS_CHANGE', e, 'edited');
+      this.report(c, { ...levels, id: only.id }, statusFor(reasons), reasons);
+      return true;
+    }
+    for (const s of earlier) {
+      const reasons = [...s.reasons, confirm('edited', 'The original message was edited and no longer gives the same instruction.')];
+      // An executed trade is not undone by an edit, but the doubt is recorded.
+      await this.change(c, s, levelsOf(s), s.status === 'EXECUTED' ? 'EXECUTED' : 'NEEDS_APPROVAL', reasons, 'STATUS_CHANGE', undefined, 'edited');
+    }
+    return true;
+  }
+
+  // ---- Decisions --------------------------------------------------------
+
+  async approve(approvalId: string, actorId: string, input: { version?: number; edit?: SignalEdit; signalId?: string }): Promise<void> {
+    await this.decide(approvalId, actorId, async (c, a) => {
+      if (a.kind === 'UPDATE') {
+        if (!input.signalId || !a.candidate_ids.includes(input.signalId)) throw new HttpError(400, 'Choose which signal this update belongs to.');
+        const s = (await findSignals(c.tx, 's.id = $1', [input.signalId]))[0]!;
+        if (s.status !== 'REJECTED' && !OPEN.includes(s.status)) throw new HttpError(409, 'That signal is no longer open.');
+        const e = a.proposed as ExtractedEvent;
+        if (e.event_type === 'PARTIAL_CLOSE' && e.close_percent === null) throw new HttpError(422, 'The message does not say how much to close, so it cannot be applied. Reject it.');
+        await this.applyUpdate(c, s, e);
+        return { choice: s.id };
+      }
+      const s = (await findSignals(c.tx, 's.id = $1', [a.signal_id]))[0]!;
+      if (input.version !== s.version) throw new HttpError(409, 'This signal changed while you were looking at it. Check it again.');
+      if (s.expiresAt && Date.parse(s.expiresAt) <= Date.now()) throw new HttpError(409, 'This signal has expired.');
+      const levels = input.edit ? { ...input.edit } : levelsOf(s);
+      if (levels.entryMin !== null && levels.entryMax !== null && levels.entryMin > levels.entryMax) [levels.entryMin, levels.entryMax] = [levels.entryMax, levels.entryMin];
+      levels.entryMin ??= levels.entryMax;
+      levels.entryMax ??= levels.entryMin;
+      const blocking = [...validate(levels, { risk: c.risk, ambiguities: [], confidence: 1 }), ...await this.compare(c, levels, s.id)].filter((r) => r.level === 'REJECT' || r.level === 'FIX');
+      if (blocking.length) throw new HttpError(422, blocking.map((r) => r.message).join(' '));
+      await this.change(c, s, levels, 'APPROVED', s.reasons, 'STATUS_CHANGE', undefined, 'approved', a.id);
+      c.logs.push({ category: 'SIGNAL', event: 'SIGNAL_APPROVED', message: `${describe(levels)} approved${input.edit ? ' with changes' : ''}`, actorId, data: { signalId: s.id, from: levelsOf(s), to: levels } });
+      return { edited: input.edit ? levels : null };
+    }, 'APPROVED');
+  }
+
+  async reject(approvalId: string, actorId: string): Promise<void> {
+    await this.decide(approvalId, actorId, async (c, a) => {
+      if (a.kind === 'UPDATE') {
+        c.logs.push({ category: 'SIGNAL', event: 'UPDATE_REJECTED', message: `${updateText(a.proposed as ExtractedEvent)}: rejected`, actorId });
+        return {};
+      }
+      const s = (await findSignals(c.tx, 's.id = $1', [a.signal_id]))[0]!;
+      await this.change(c, s, levelsOf(s), 'REJECTED', [...s.reasons, { level: 'REJECT', code: 'rejected_by_user', message: 'You rejected this signal.' }], 'STATUS_CHANGE', undefined, 'rejected', a.id);
+      c.logs.push({ category: 'SIGNAL', event: 'SIGNAL_REJECTED', message: `${describe(s)} rejected`, actorId, data: { signalId: s.id } });
+      return {};
+    }, 'REJECTED');
+  }
+
+  private async decide(
+    id: string, actorId: string,
+    fn: (c: Context, a: { id: string; kind: string; signal_id: string | null; candidate_ids: string[]; proposed: unknown }) => Promise<object>,
+    decision: 'APPROVED' | 'REJECTED',
+  ): Promise<void> {
+    const entries = await transaction(this.db, async (tx) => {
+      await lockSignals(tx);
+      const { rows } = await tx.query('SELECT * FROM approvals WHERE id = $1 FOR UPDATE', [id]);
+      const a = rows[0];
+      if (!a) throw new HttpError(404, 'This request does not exist.');
+      if (a.decision) throw new HttpError(409, 'This was already decided.');
+      const source = (await tx.query<SourceEvent>('SELECT * FROM source_events WHERE id = $1', [a.source_event_id])).rows[0]!;
+      const c: Context = { tx, source, risk: (await getSettings(tx)).risk, logs: [], extractor: 'user' };
+      const edited = await fn(c, a);
+      await tx.query('UPDATE approvals SET decision=$2, decided_by=$3, decided_at=now(), edited=$4 WHERE id=$1', [id, decision, actorId, edited]);
+      const written = [];
+      for (const l of c.logs) written.push(await writeAudit(tx, { actorId, ...l }));
+      return written;
+    });
+    for (const payload of entries) this.bus.publish({ type: 'log', payload });
+    this.bus.publish({ type: 'signals' });
+  }
+
+  /** Ends signals nobody acted on in time, and update requests older than a day. */
+  async expire(): Promise<void> {
+    const entries = await transaction(this.db, async (tx) => {
+      await lockSignals(tx);
+      const old = await findSignals(tx, "s.status IN ('PENDING','NEEDS_APPROVAL','APPROVED') AND s.expires_at <= now()", []);
+      const written = [];
+      for (const s of old) {
+        const c = { tx, source: { id: null } as unknown as SourceEvent, risk: null as unknown as RiskConfig, logs: [], extractor: '' };
+        await this.change(c, s, levelsOf(s), 'EXPIRED', [...s.reasons, { level: 'REJECT', code: 'expired', message: 'Nobody acted on it in time.' }], 'STATUS_CHANGE');
+        written.push(await writeAudit(tx, { category: 'SIGNAL', event: 'SIGNAL_EXPIRED', message: `${describe(s)} expired`, data: { signalId: s.id } }));
+      }
+      await tx.query("UPDATE approvals SET decision='EXPIRED', decided_at=now() WHERE decision IS NULL AND kind='UPDATE' AND requested_at < now() - interval '24 hours'");
+      return written;
+    });
+    if (!entries.length) return;
+    for (const payload of entries) this.bus.publish({ type: 'log', payload });
+    this.bus.publish({ type: 'signals' });
+  }
+
+  // ---- Shared -----------------------------------------------------------
+
+  /** The only way a signal changes: new state, permanent event and approval request move together. */
+  private async change(
+    c: Context, s: StoredSignal, levels: SignalLevels, status: SignalStatus, reasons: Reason[], type: string,
+    event?: ExtractedEvent, why?: string, decidingApproval?: string,
+  ): Promise<void> {
+    await c.tx.query(
+      `UPDATE signals SET instrument=$2, direction=$3, entry_type=$4, entry_min=$5, entry_max=$6, stop_loss=$7, take_profit=$8, status=$9, status_reasons=$10, dedupe_key=$11, version=version+1 WHERE id=$1`,
+      [s.id, levels.instrument, levels.direction, levels.entryType, levels.entryMin, levels.entryMax, levels.stopLoss, levels.takeProfit, status, JSON.stringify(reasons), dedupeKey(levels)]);
+    await this.record(c, s.id, type, { from: { levels: levelsOf(s), status: s.status }, to: { levels, status }, ...(event && { event }), ...(why && { why }) });
+    if (status === 'NEEDS_APPROVAL') await this.ask(c, s.id, reasons, event ?? s.event);
+    else await c.tx.query("UPDATE approvals SET decision=$2, decided_at=now() WHERE signal_id=$1 AND decision IS NULL AND id IS DISTINCT FROM $3", [s.id, status === 'EXPIRED' ? 'EXPIRED' : 'SUPERSEDED', decidingApproval ?? null]);
+  }
+
+  private async ask(c: Context, signalId: string, reasons: Reason[], e: ExtractedEvent): Promise<void> {
+    await c.tx.query(`INSERT INTO approvals (signal_id, source_event_id, reasons, proposed)
+      SELECT id, source_event_id, $2, $3 FROM signals WHERE id = $1 ON CONFLICT (signal_id) WHERE decision IS NULL AND kind = 'NEW_TRADE' DO NOTHING`, [signalId, JSON.stringify(reasons), e]);
+  }
+
+  private async record(c: Context, signalId: string | null, type: string, payload: object): Promise<void> {
+    await c.tx.query('INSERT INTO signal_events (signal_id, source_event_id, event_type, payload) VALUES ($1,$2,$3,$4)', [signalId, c.source.id, type, payload]);
+  }
+
+  private report(c: Context, s: SignalLevels & { id: string }, status: SignalStatus, reasons: Reason[]): void {
+    const why = reasons.filter((r) => r.level !== 'NOTE').map((r) => r.message).join(' ');
+    const text: Partial<Record<SignalStatus, string>> = {
+      PENDING: 'signal is clear', NEEDS_APPROVAL: `signal needs approval. ${why}`, REJECTED: `signal rejected. ${why}`, EXPIRED: `signal rejected. ${why}`,
+    };
+    c.logs.push({ level: status === 'PENDING' ? 'INFO' : 'WARN', category: 'SIGNAL', event: `SIGNAL_${status}`, message: `${describe(s)} ${text[status] ?? status}`, data: { signalId: s.id } });
+  }
+}
+
+/** Moving a stop further away raises the risk of the trade, so it is never automatic. */
+function riskDoubts(s: Signal, e: ExtractedEvent): Reason[] {
+  if (e.event_type === 'CANCEL_SIGNAL' && s.status === 'EXECUTED') return [confirm('already_open', 'This trade is already open, so cancelling it means closing it.')];
+  if (e.stop_loss === null || s.stopLoss === null || !s.direction) return [];
+  const wider = s.direction === 'BUY' ? e.stop_loss < s.stopLoss : e.stop_loss > s.stopLoss;
+  return wider ? [confirm('stop_wider', `This moves the stop loss further away, from ${s.stopLoss} to ${e.stop_loss}.`)] : [];
+}
+
+const summary = (s: Signal) =>
+  [s.entryMin === null ? null : `entry ${s.entryMin === s.entryMax ? s.entryMin : `${s.entryMin} to ${s.entryMax}`}`, `stop ${s.stopLoss ?? 'none'}`, `target ${s.takeProfit.join(', ') || 'none'}`].filter(Boolean).join(', ');
+
+export function updateText(e: ExtractedEvent): string {
+  switch (e.event_type) {
+    case 'SL_UPDATE': return e.stop_to_breakeven ? 'Move stop to breakeven' : `Move stop to ${e.stop_loss}`;
+    case 'TP_UPDATE': return e.target_reached !== null ? `Target ${e.target_reached} reached` : `Change target to ${e.take_profit.join(', ')}`;
+    case 'ENTRY_UPDATE': return `Change entry to ${e.entry?.min}`;
+    case 'PARTIAL_CLOSE': return e.close_percent === null ? 'Close part of the trade' : `Close ${e.close_percent}%`;
+    case 'CLOSE_TRADE': return 'Close the trade';
+    case 'CANCEL_SIGNAL': return 'Cancel the signal';
+    default: return 'Update';
+  }
+}

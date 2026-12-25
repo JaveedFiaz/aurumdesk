@@ -1,6 +1,7 @@
 'use client';
 import type { SystemSettings } from '@agent/shared';
 import { useState } from 'react';
+import { AiPanel } from '../../components/ai-panel';
 import { useAgent } from '../../components/session';
 import { api, errorText } from '../../lib/api';
 
@@ -36,6 +37,7 @@ export default function SettingsPage() {
         </div>
         {error && <p role="alert" className="border-t border-line px-4 py-3 text-down">{error}</p>}
       </fieldset>
+      <AiPanel />
       <section className="panel mt-4 max-w-3xl">
         <h2 className="panel-title">Connections</h2>
         <ul className="divide-y divide-line">

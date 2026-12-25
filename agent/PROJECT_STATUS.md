@@ -1,19 +1,45 @@
 # Project status
 
-Updated 2026-12-25. Current state: **Phase 1 complete, waiting for review.**
+Updated 2026-12-25. Current state: **Phase 2 complete, waiting for review.**
 
 | Phase | State |
 |---|---|
 | 1. Foundation | Done |
-| 2. Signal engine (text to structured signal, validation, duplicates) | Next |
-| 3. Telegram | Not started |
+| 2. Signal engine | Done, except that no real channel messages or AI key were available to test with |
+| 3. Telegram | Next |
 | 4. YouTube audio and chart analysis | Not started |
 | 5. WhatsApp forwarding | Not started |
-| 6. Risk engine | Not started (limits are stored and editable, not yet applied to anything) |
+| 6. Risk engine | Not started (signal lifetime and blocked instruments are applied; the other limits are only stored) |
 | 7. Paper trading | Not started |
 | 8. Exness demo | Not started, depends on Exness (see below) |
-| 9. Final dashboard | Started: Overview, Risk limits, System logs, Settings |
+| 9. Final dashboard | Started: Overview, Signal feed, Approvals, Risk limits, System logs, Settings |
 | 10. Reliability and deployment | Started: Docker, Windows scripts, restart recovery |
+
+## Phase 2: signal engine
+
+A message is stored unchanged, read, checked and shown in the Signal feed. There is no source yet, so messages come from **Signal feed > Test a message**.
+
+| Situation | What happens |
+|---|---|
+| Clear, complete signal | `Clear`. Nothing is traded until Phase 7 |
+| Missing stop, blocked instrument, same trade within 6 hours | Rejected. A stop sent within 10 minutes reopens the signal for approval |
+| Missing target, unclear instrument or entry, impossible prices, "maybe", language the rules cannot read | Approval. Missing or impossible values must be corrected first |
+| Another signal for the instrument within 30 minutes with other prices or the opposite direction | Approval. For opposite directions, both signals are held |
+| Copy of a trade that already ended | Rejected if you rejected it. Approval if the presenter cancelled or closed it |
+| Update that fits one signal | Applied, with before and after kept |
+| Update that fits several, comes from another source, or widens the stop | Approval. You choose the signal |
+| Edited message | New revision. A changed price is applied and checked again; a removed instruction needs approval |
+| Too old (default 15 minutes, 24 hours for limit and stop orders) | Expired |
+
+The optional AI reader (Settings) handles only what the rules cannot read. It cannot use a price that is not in the message, or clear a doubt the rules raised.
+
+| Check | Result |
+|---|---|
+| API, engine, rules and database tests on real PostgreSQL and Redis | 193 passed |
+| Browser test, including test message, approval with correction and choosing a signal | 1 passed |
+| Upgrade of a Phase 1 database | Settings kept |
+
+**Not tested:** messages from Bullish Bull Master (the test messages were written by hand from common formats), and the AI reader with a real key (tested against a stand-in server only, which says nothing about how well it reads).
 
 ## Phase 1 test results
 
@@ -30,6 +56,10 @@ Updated 2026-12-25. Current state: **Phase 1 complete, waiting for review.**
 
 ## Known limitations
 
+- The rules read English. Other languages need the AI reader; without it they go to approval or are logged as not understood.
+- Messages are handled one at a time, in order. A slow AI answer delays the next message by up to about a minute.
+- Symbols are not yet checked against what Exness offers (Phase 8), and prices are not compared with the market (Phase 6).
+- Updates to open positions are only recorded until Phase 7.
 - Demo auto trading and "New trading" are refused until paper trading exists (Phase 7).
 - No password reset or extra-user screen yet.
 - No backup script yet (Phase 10).
@@ -39,7 +69,7 @@ Updated 2026-12-25. Current state: **Phase 1 complete, waiting for review.**
 
 | For | What |
 |---|---|
-| Phase 2 | 10-20 real example messages, including updates and cancellations. Optional: an AI provider API key |
+| Checking Phase 2 | 10-20 real messages, including updates and cancellations. Optional: an Anthropic API key, entered in Settings |
 | Phase 3 | A bot from @BotFather. It reads the VIP channel only if a channel admin adds it as admin; otherwise messages are forwarded to it |
 | Phase 4 | Permission from the channel owner to process the stream, or recordings you are allowed to use |
 | Phase 5 | Nothing: messages are forwarded by hand |

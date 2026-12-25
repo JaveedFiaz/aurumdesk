@@ -8,8 +8,8 @@ import { useAgent } from './session';
 
 const PAGES = [
   { href: '/', label: 'Overview' },
-  { label: 'Signal feed', phase: 2 },
-  { label: 'Approvals', phase: 2 },
+  { href: '/signals/', label: 'Signal feed' },
+  { href: '/approvals/', label: 'Approvals' },
   { label: 'Open positions', phase: 7 },
   { label: 'Signal sources', phase: 3 },
   { href: '/risk/', label: 'Risk limits' },
@@ -32,7 +32,9 @@ export function Shell({ children }: { children: ReactNode }) {
         <nav aria-label="Pages" className="flex gap-1 overflow-x-auto px-2 pb-2 lg:flex-1 lg:flex-col">
           {PAGES.map((p) => p.href ? (
             <Link key={p.label} href={p.href} aria-current={path === p.href ? 'page' : undefined}
-              className="rounded px-2.5 py-2 whitespace-nowrap text-dim hover:text-ink aria-[current]:bg-raised aria-[current]:text-ink">{p.label}</Link>
+              className="rounded px-2.5 py-2 whitespace-nowrap text-dim hover:text-ink aria-[current]:bg-raised aria-[current]:text-ink">
+              {p.label}{p.href === '/approvals/' && !!overview?.openApprovals && <span className="ml-2 rounded bg-warn px-1.5 font-medium text-ground">{overview.openApprovals}</span>}
+            </Link>
           ) : (
             <span key={p.label} className="flex justify-between gap-3 px-2.5 py-2 whitespace-nowrap text-dim/80 max-lg:hidden">
               {p.label}<span className="text-xs leading-5">Phase {p.phase}</span>
@@ -45,7 +47,8 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </aside>
       <div className="min-w-0">
-        <Controls />
+        {/* The key clears an old error message on the next page. */}
+        <Controls key={path} />
         {(problem || !live) && overview && (
           <p role="status" className="border-b border-line bg-raised px-4 py-2 text-warn lg:px-6">
             {problem ? `${problem} The figures below may be out of date.` : 'Live updates are reconnecting. Figures refresh every 10 seconds.'}

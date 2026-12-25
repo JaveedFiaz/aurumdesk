@@ -16,6 +16,26 @@ interface Agent {
 }
 
 const Ctx = createContext<Agent | null>(null);
+
+/** Loads data, keeps it current while the page is open, and keeps showing the last good copy on errors. */
+export function useLive<T>(path: string) {
+  const { onEvent, live } = useAgent();
+  const [state, setState] = useState<{ path: string; data: T | null; error: string }>({ path, data: null, error: '' });
+  const latest = useRef(0);
+  const reload = useCallback(async () => {
+    const n = ++latest.current;
+    try {
+      const data = await api<T>('GET', path);
+      if (n === latest.current) setState({ path, data, error: '' });
+    } catch (e) {
+      if (n === latest.current) setState((s) => ({ path, data: s.path === path ? s.data : null, error: errorText(e) }));
+    }
+  }, [path]);
+  useEffect(() => { void reload(); }, [reload, live]);
+  useEffect(() => onEvent((e) => { if (e.type === 'signals') void reload(); }), [onEvent, reload]);
+  return { ...state, reload };
+}
+
 export const useAgent = () => {
   const a = useContext(Ctx);
   if (!a) throw new Error('useAgent needs a signed-in session');
@@ -88,6 +108,7 @@ function Connected({ user, onSignedOut, children }: { user: SessionUser; onSigne
       socket.onmessage = (m) => {
         const event = JSON.parse(m.data) as RealtimeEvent;
         if (event.type === 'settings') applySettings(event.payload);
+        else if (event.type === 'signals') void refresh();
         else setOverview((o) => (o && !o.recent.some((r) => r.id === event.payload.id) ? { ...o, recent: [event.payload, ...o.recent].slice(0, 12) } : o));
         listeners.current.forEach((fn) => fn(event));
       };

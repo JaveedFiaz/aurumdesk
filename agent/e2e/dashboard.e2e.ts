@@ -43,6 +43,48 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   await expect(page.getByRole('main').getByRole('alert')).toContainText('no execution engine yet');
   await expect(page.getByRole('radio', { name: /Monitoring only/ })).toBeChecked();
 
+  // Signals: a clear one, one that needs a correction, and an update that could mean either.
+  await page.getByRole('link', { name: 'Signal feed' }).click();
+  const read = async (text: string, expected: string) => {
+    await page.getByLabel('Test a message').fill(text);
+    await page.getByRole('button', { name: 'Read message' }).click();
+    await expect(page.locator('form').getByRole('status')).toHaveText(expected, { timeout: 12_000 });
+  };
+  await read('Gold buy now 4320 SL 4315 TP 4325 4330', 'New trade: buy XAUUSD, entry now, 4320, stop 4315, target 4325, 4330');
+  await read('Gold is looking bullish today', 'Commentary, no instruction');
+  await read('Buy now 1.0850 SL 1.0820 TP 1.0900', 'New trade: buy instrument unclear, entry now, 1.085, stop 1.082, target 1.09');
+  await expect(page.getByRole('row')).toHaveCount(3);
+  await page.getByRole('link', { name: /Approvals/ }).click();
+  await expect(page.getByRole('link', { name: /Approvals/ })).toContainText('1');
+  await page.getByRole('button', { name: 'Approve' }).click();
+  await expect(page.getByRole('main').getByRole('alert')).toHaveText('The instrument is not clear.');
+  await page.getByLabel('Instrument').fill('eurusd');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/approval.png` });
+  await page.getByRole('button', { name: 'Approve with changes' }).click();
+  await expect(page.getByText('Nothing is waiting for you.')).toBeVisible();
+
+  await page.getByRole('link', { name: 'Signal feed' }).click();
+  await read('Move SL to 4318', 'Move stop to 4318');
+  await page.getByRole('link', { name: /Approvals/ }).click();
+  await expect(page.getByText('2 open signals match this update.')).toBeVisible();
+  await page.getByRole('radio', { name: /XAUUSD/ }).check();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/update.png` });
+  await page.getByRole('button', { name: 'Apply to this signal' }).click();
+  await expect(page.getByText('Nothing is waiting for you.')).toBeVisible();
+  await page.getByRole('link', { name: 'Signal feed' }).click();
+  await page.getByLabel('Instrument').fill('xauusd');
+  await expect(page.getByRole('row')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Buy XAUUSD' }).click();
+  await expect(page.getByText('stop 4315 → 4318')).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/signals.png`, fullPage: true });
+  await page.getByRole('button', { name: 'All messages' }).click();
+  await expect(page.getByRole('region', { name: 'Messages' }).getByRole('listitem')).toHaveCount(4);
+
+  // The AI reader cannot be turned on without a key.
+  await page.getByRole('link', { name: 'Settings' }).click();
+  await expect(page.getByRole('button', { name: 'Check and turn on' })).toBeDisabled();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/settings.png`, fullPage: true });
+
   // A second window sees the emergency stop without reloading.
   const other = await browser.newPage({ storageState: await page.context().storageState(), viewport: { width: 390, height: 844 } });
   await other.goto('/logs/');
@@ -52,6 +94,10 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   await expect(other.getByText('Emergency stop activated: new trading is blocked')).toBeVisible();
   expect(await other.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   if (process.env.SHOTS) await other.screenshot({ path: `${process.env.SHOTS}/logs-phone.png` });
+  await other.goto('/signals/');
+  await expect(other.getByRole('button', { name: 'Buy XAUUSD' })).toBeVisible();
+  expect(await other.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  if (process.env.SHOTS) await other.screenshot({ path: `${process.env.SHOTS}/signals-phone.png`, fullPage: true });
 
   await page.getByRole('button', { name: 'Release emergency stop' }).click();
   await page.getByRole('button', { name: 'Release', exact: true }).click();
