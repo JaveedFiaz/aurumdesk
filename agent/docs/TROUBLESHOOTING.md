@@ -8,6 +8,8 @@
 | "Unknown host" in the browser | Open the agent as `http://localhost:4000`. Other names and addresses are refused on purpose. |
 | "Too many attempts" at sign-in | Wait one minute. |
 | Telegram: "could not be reached" | Check the internet connection. Some countries and networks block Telegram; then the agent cannot use it either. |
+| Telegram: "signed the agent out" | You ended the session in Telegram, or Telegram did. Press **Sign in again** in Signal sources. |
+| Telegram: no code arrives | Look in the Telegram app itself, in the chat named Telegram. It usually comes there, not by SMS. |
 | Telegram: "Another program is already reading this bot" | Give the agent its own bot, or stop the other program. |
 | The channel does not appear | The bot must be added as an administrator, not a member. If it was added before you connected it, wait for the next channel message. |
 | Background worker shows Down | `docker compose restart worker`, then `docker compose logs --tail 50 worker`. |

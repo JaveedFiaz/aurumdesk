@@ -1,6 +1,7 @@
 'use client';
 import type { SourceCheck, TelegramChat, TelegramSource } from '@agent/shared';
 import { useState } from 'react';
+import { TelegramAccountPanel } from '../../components/telegram-account';
 import { useAgent, useLive } from '../../components/session';
 import { api, errorText, time } from '../../lib/api';
 
@@ -10,6 +11,7 @@ export default function SourcesPage() {
   return (
     <>
       <h1 className="text-lg font-semibold">Signal sources</h1>
+      <TelegramAccountPanel />
       <Telegram />
       <section className="panel mt-4 max-w-3xl">
         <h2 className="sr-only">Other sources</h2>
@@ -28,6 +30,7 @@ function Telegram() {
   const [problem, setProblem] = useState('');
   const [checks, setChecks] = useState<SourceCheck[] | null>(null);
   const [replacing, setReplacing] = useState(false);
+  const [open, setOpen] = useState(false);
 
   async function run(fn: () => Promise<unknown>) {
     setBusy(true);
@@ -44,14 +47,19 @@ function Telegram() {
   const [label, tone] = silent ? STATUS.DISCONNECTED : STATUS[data.status];
   const owner = user.role === 'OWNER';
   return (
-    <section className="panel mt-4 max-w-3xl" aria-label="Telegram">
+    <section className="panel mt-4 max-w-3xl" aria-label="Telegram bot">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 border-b border-line px-4 py-3">
-        <h2 className="font-semibold">Telegram</h2>
+        <h2 className="font-semibold">Telegram bot</h2>
         <p role="status"><span className={tone}>{label}</span>{(silent || data.detail) && <span className="text-dim">. {silent ? silent.detail : data.detail}</span>}</p>
       </div>
       {error && <p role="alert" className="px-4 pt-3 text-down">{error}</p>}
-      {data.bot === null || replacing ? (
-        <Connect owner={owner} busy={busy} onCancel={data.bot ? () => setReplacing(false) : undefined}
+      {data.bot === null && !open ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 p-4">
+          <p className="text-dim">Another way: forward signals to your own bot. Not needed when your account reads the chat.</p>
+          <button className="btn" onClick={() => setOpen(true)}>Set up a bot</button>
+        </div>
+      ) : data.bot === null || replacing ? (
+        <Connect owner={owner} busy={busy} onCancel={() => { setReplacing(false); setOpen(false); }}
           onConnect={(token) => run(async () => { await api('PUT', '/sources/telegram', { token }); setReplacing(false); })} />
       ) : (
         <>

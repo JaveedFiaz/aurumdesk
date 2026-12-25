@@ -84,7 +84,38 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   // Telegram, against the stand-in on port 4101: connect, allow the channel, receive a signal.
   const channel = { id: -100777, type: 'channel', title: 'VIP signals' };
   const telegram = (updates: object[], members = {}) => page.request.post('http://127.0.0.1:4101/control', { data: { updates, members } });
+  // Signing in with an account. Telegram has no stand-in for this, so the answers of the agent's own API are made up here.
+  const account = { status: 'NOT_CONFIGURED', detail: '', name: null as string | null, chat: null as object | null, paused: false, lastEventAt: null, step: null as object | null };
+  const vip = { id: '-1001', type: 'CHANNEL', title: 'Learning BBM VIP' };
+  await page.route('**/api/sources/telegram-account**', async (route) => {
+    const path = new URL(route.request().url()).pathname.split('/telegram-account')[1];
+    if (path === '/chats') return route.fulfill({ json: { chats: [vip, { id: '-1002', type: 'GROUP', title: 'Trading room' }, { id: '7', type: 'PRIVATE', title: 'Saved Messages' }] } });
+    if (path === '/start') account.step = { need: 'CODE', sentTo: 'to your Telegram app' };
+    if (path === '/code') account.step = { need: 'PASSWORD', sentTo: '' };
+    if (path === '/password') Object.assign(account, { step: null, name: 'Owner', status: 'PAUSED', detail: 'Choose the chat to read' });
+    if (path === '/chat') Object.assign(account, { chat: vip, status: 'CONNECTED', detail: 'Reading Learning BBM VIP' });
+    return route.fulfill({ json: account });
+  });
   await page.getByRole('link', { name: 'Signal sources' }).click();
+  const mine = page.getByRole('region', { name: 'Telegram account' });
+  await expect(mine.getByLabel('API ID')).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/account-start.png` });
+  await mine.getByLabel('API ID').fill('12345');
+  await mine.getByLabel('API hash').fill('0'.repeat(32));
+  await mine.getByLabel('Phone number').fill('+440000000000');
+  await mine.getByRole('button', { name: 'Send code' }).click();
+  await mine.getByLabel('Code').fill('12345');
+  await mine.getByRole('button', { name: 'Continue' }).click();
+  await mine.getByLabel('Telegram password').fill('made up');
+  await mine.getByRole('button', { name: 'Continue' }).click();
+  await mine.getByLabel('Find').fill('bbm');
+  await expect(mine.getByRole('listitem')).toHaveCount(1);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/account-choose.png` });
+  await mine.getByRole('button', { name: 'Read Learning BBM VIP' }).click();
+  await expect(mine.getByText('Connected. Reading Learning BBM VIP')).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/account-done.png` });
+
+  await page.getByRole('button', { name: 'Set up a bot' }).click();
   await page.getByLabel('Bot token').fill(`1234567:${'x'.repeat(35)}`);
   await page.getByRole('button', { name: 'Connect' }).click();
   await expect(page.getByRole('main').getByRole('alert')).toHaveText('Telegram did not accept the bot token. Nothing was changed.');

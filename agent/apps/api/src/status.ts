@@ -6,9 +6,9 @@ import type { Db } from './db/index.js';
 export const HEARTBEAT_KEY = 'agent:worker:heartbeat';
 const HEARTBEAT_STALE_MS = 30_000;
 
-const LABELS: Record<string, string> = { YOUTUBE: 'YouTube', TELEGRAM: 'Telegram', EXNESS: 'Exness broker', AI: 'AI reader' };
+const LABELS: Record<string, string> = { YOUTUBE: 'YouTube', TELEGRAM: 'Telegram bot', TELEGRAM_ACCOUNT: 'Telegram account', EXNESS: 'Exness broker', AI: 'AI reader' };
 const NEXT_STEP: Record<string, string> = {
-  YOUTUBE: 'Arrives in Phase 4', TELEGRAM: 'Connect a bot in Signal sources', EXNESS: 'Arrives in Phase 8', AI: 'Optional. Messages are read by the built-in rules',
+  YOUTUBE: 'Arrives in Phase 4', TELEGRAM: 'Optional. Connect it in Signal sources', TELEGRAM_ACCOUNT: 'Sign in under Signal sources', EXNESS: 'Arrives in Phase 8', AI: 'Optional. Messages are read by the built-in rules',
 };
 
 async function probe(id: string, label: string, fn: () => Promise<{ state: ComponentState; detail: string }>): Promise<ComponentStatus> {
@@ -43,8 +43,8 @@ export async function checkInfrastructure(db: Db, bus: Bus): Promise<ComponentSt
 
 export async function listIntegrations(db: Db): Promise<ComponentStatus[]> {
   const { rows } = await db.query<{ id: string; status: string; status_detail: string; silent: boolean }>(
-    // The reader reports at least every 40 seconds. Without that, "connected" is only a memory.
-    `SELECT id, status, status_detail, id = 'TELEGRAM' AND status = 'CONNECTED' AND updated_at < now() - interval '90 seconds' AS silent FROM integrations WHERE id <> 'WHATSAPP' ORDER BY array_position(ARRAY['TELEGRAM','YOUTUBE','AI','EXNESS'], id)`,
+    // The readers report at least every 40 seconds. Without that, "connected" is only a memory.
+    `SELECT id, status, status_detail, id IN ('TELEGRAM','TELEGRAM_ACCOUNT') AND status = 'CONNECTED' AND updated_at < now() - interval '90 seconds' AS silent FROM integrations WHERE id <> 'WHATSAPP' ORDER BY array_position(ARRAY['TELEGRAM_ACCOUNT','TELEGRAM','YOUTUBE','AI','EXNESS'], id)`,
   );
   const state: Record<string, ComponentState> = { CONNECTED: 'UP', DISCONNECTED: 'DOWN', PAUSED: 'PAUSED' };
   return rows.map((r) => ({

@@ -45,7 +45,7 @@ function mediaOf(m: TelegramMessage): Media | undefined {
     ?? (m.poll ? { type: 'poll' } : m.story ? { type: 'story' } : m.paid_media ? { type: 'paid media' } : undefined);
 }
 
-/** Plain text of Telegram's "rich messages", whose text is spread over nested blocks. */
+/** Reads both shapes: the one bots get, and the one an account gets. Plain text of Telegram's "rich messages", whose text is spread over nested blocks. */
 export function richText(blocks: unknown[]): { text: string; struck: boolean } {
   let struck = false;
   type Node = Record<string, unknown>;
@@ -54,14 +54,14 @@ export function richText(blocks: unknown[]): { text: string; struck: boolean } {
     if (Array.isArray(v)) return v.map(inline).join('');
     if (!v || typeof v !== 'object') return '';
     const n = v as Node;
-    if (n.type === 'strikethrough') struck = true;
-    return inline(n.text ?? n.expression ?? n.alternative_text ?? n.button);
+    if (n.type === 'strikethrough' || n._ === 'textStrike') struck = true;
+    return inline(n.text ?? n.texts ?? n.expression ?? n.alternative_text ?? n.button);
   };
   const block = (v: unknown): string[] => {
     if (!v || typeof v !== 'object') return [];
     const n = v as Node;
     const list = (x: unknown) => (Array.isArray(x) ? x.flatMap(block) : []);
-    const rows = Array.isArray(n.cells) ? n.cells.map((row) => (Array.isArray(row) ? row.map(inline).join(' ') : '')) : [];
+    const rows = Array.isArray(n.rows) ? n.rows.map((r) => inline(((r as Node).cells as Node[] | undefined)?.flatMap((c) => [c, ' ']))) : Array.isArray(n.cells) ? n.cells.map((row) => (Array.isArray(row) ? row.map(inline).join(' ') : '')) : [];
     return [inline(n.summary), inline(n.text ?? n.expression), ...list(n.items), ...list(n.blocks), ...rows, inline(n.caption), inline(n.credit)].filter((s) => s.trim());
   };
   return { text: blocks.flatMap(block).join('\n'), struck };

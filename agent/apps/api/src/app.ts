@@ -15,14 +15,16 @@ import { authRoutes } from './routes/auth.js';
 import { realtimeRoutes } from './routes/realtime.js';
 import { signalRoutes } from './routes/signals.js';
 import { sourceRoutes } from './routes/sources.js';
+import { telegramAccountRoutes } from './routes/telegram-account.js';
 import { systemRoutes } from './routes/system.js';
 import { SettingsService } from './settings.js';
 import { SignalEngine } from './signals/engine.js';
+import type { OpenAccount } from './telegram/account.js';
 import { inlineScriptHashes } from './web.js';
 
-export interface AppDeps { config: Config; db: Db; bus: Bus; executionAvailable?: boolean; logger?: boolean; wake?: () => void; aiBaseUrl?: string }
+export interface AppDeps { config: Config; db: Db; bus: Bus; executionAvailable?: boolean; logger?: boolean; wake?: () => void; aiBaseUrl?: string; openAccount?: OpenAccount }
 
-export async function buildApp({ config, db, bus, executionAvailable = false, logger = false, wake = () => {}, aiBaseUrl }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({ config, db, bus, executionAvailable = false, logger = false, wake = () => {}, aiBaseUrl, openAccount }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({ logger: logger && { level: 'warn', redact: ['req.headers.cookie', 'req.headers.authorization'] }, bodyLimit: 256 * 1024 });
   const auth = new Auth(db, config);
   app.decorateRequest('user', null);
@@ -83,6 +85,7 @@ export async function buildApp({ config, db, bus, executionAvailable = false, lo
   systemRoutes(app, { db, bus, settings: new SettingsService(db, bus, executionAvailable) });
   signalRoutes(app, { config, db, bus, engine: new SignalEngine(db, bus), wake, aiBaseUrl });
   sourceRoutes(app, { config, db, bus });
+  telegramAccountRoutes(app, { config, db, bus, openAccount });
   realtimeRoutes(app, bus, auth);
 
   if (config.WEB_DIR) await app.register(fastifyStatic, { root: config.WEB_DIR });

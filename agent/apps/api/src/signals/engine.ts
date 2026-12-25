@@ -26,6 +26,8 @@ const PICTURE_ATTEMPTS = 3;
 export interface Media {
   type: 'photo' | 'voice message' | 'video' | 'file' | 'poll' | 'story' | 'paid media';
   fileId?: string;
+  /** Set instead of fileId when the owner's own account read the message. */
+  messageId?: number;
   fileKey?: string;
   mimeType?: string;
   /** Attachments sent together share this. */
@@ -54,7 +56,7 @@ interface SourceEvent { id: string; source: Source; channel_id: string; external
 interface Context { tx: Queryable; source: SourceEvent; risk: RiskConfig; logs: AuditInput[]; extractor: string; chart?: ChartReading }
 
 /** Gets a picture from its source. Throws a readable reason when that fails, with `temporary` set when it is worth trying again. */
-export type FetchPicture = (source: Source, media: Media) => Promise<Buffer>;
+export type FetchPicture = (source: Source, media: Media, channelId: string) => Promise<Buffer>;
 
 const describe = (s: SignalLevels) => `${s.direction ?? 'Unclear'} ${s.instrument ?? 'unknown instrument'}`;
 const confirm = (code: string, message: string): Reason => ({ level: 'CONFIRM', code, message });
@@ -158,7 +160,7 @@ export class SignalEngine {
     if (stored) return stored;
     const { media } = event.raw;
     try {
-      await savePicture(this.db, event.id, await this.fetchPicture(event.source, media!));
+      await savePicture(this.db, event.id, await this.fetchPicture(event.source, media!, event.channel_id));
       return await loadPicture(this.db, event.id);
     } catch (e) {
       if (isConnectionError(e)) throw e;

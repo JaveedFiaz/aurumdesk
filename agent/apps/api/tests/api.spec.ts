@@ -93,7 +93,7 @@ describe('settings and controls', () => {
     const o = (await api('GET', '/api/overview')).body as Overview;
     expect(o.settings).toMatchObject({ mode: 'MONITORING', controls: { newTradingEnabled: false, emergencyStop: false }, risk: DEFAULT_RISK });
     expect(o.account).toEqual({ environment: null, currency: null, balance: null, equity: null, freeMargin: null, dailyPnl: null });
-    expect(o.components.filter((c) => c.state === 'NOT_CONFIGURED').map((c) => c.id)).toEqual(['telegram', 'youtube', 'ai', 'exness']);
+    expect(o.components.filter((c) => c.state === 'NOT_CONFIGURED').map((c) => c.id)).toEqual(['telegram_account', 'telegram', 'youtube', 'ai', 'exness']);
   });
 
   it('never enters live mode, and offers no trading before an engine exists', async () => {

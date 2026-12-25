@@ -1,12 +1,12 @@
 # Project status
 
-Updated 2026-12-25. Current state: **Phase 4, first part (chart pictures) built. Phase 3 still needs a first test with your own bot.**
+Updated 2026-12-25. Current state: **Phase 4, first part (chart pictures) built. Telegram can now be read with your own account; it needs a first sign-in by you.**
 
 | Phase | State |
 |---|---|
 | 1. Foundation | Done |
 | 2. Signal engine | Done, except that no real channel messages or AI key were available to test with |
-| 3. Telegram | Built and tested against a stand-in. Not yet tested with real messages |
+| 3. Telegram | Built, with your own account or a bot. Tested against a stand-in. Not yet tested with real messages |
 | 4. YouTube audio and chart analysis | Chart pictures built. Livestream audio and video not started |
 | 5. WhatsApp forwarding | Dropped by the owner. Signals come from Telegram |
 | 6. Risk engine | Not started (signal lifetime and blocked instruments are applied; the other limits are only stored) |
@@ -50,6 +50,21 @@ Set up in **Signal sources**; steps are in [docs/TELEGRAM.md](docs/TELEGRAM.md).
 
 The real Telegram service was reached and refused a wrong token as expected. **Not tested:** receiving real messages, which needs your bot. The tests use a stand-in (`e2e/fake-telegram.mjs`) that follows the published API description.
 
+### Reading with your own account
+
+Chosen by the owner, because the channel owner cannot be asked to add a bot.
+
+| Requirement | State |
+|---|---|
+| Sign in with phone, code and two-step password. None of them is stored; only the resulting sign-in is, encrypted | Done |
+| Only one chosen chat is asked for, from the moment it is chosen. Other chats never arrive | Done |
+| No function to send, change or delete anything | Done, by design |
+| New and edited messages, replies, captions, chart pictures | Done |
+| Catching up after an outage (up to 500 messages), waiting when Telegram asks, pause, sign out at Telegram | Done |
+| Groups: only administrators count | Done |
+
+**Tested with the real Telegram service:** the encrypted connection, a refused API ID, and closing and reopening a stored connection. **Not tested:** a complete sign-in and real messages, which need your account.
+
 ## Phase 2: signal engine
 
 A message is stored unchanged, read, checked and shown in the Signal feed. Messages come from Telegram or from **Signal feed > Test a message**.
@@ -70,7 +85,7 @@ The optional AI reader (Settings) handles only what the rules cannot read. It ca
 
 | Check | Result |
 |---|---|
-| API, engine, rules and database tests on real PostgreSQL and Redis | 193 passed (243 with Phases 3 and 4) |
+| API, engine, rules and database tests on real PostgreSQL and Redis | 193 passed (257 with Phases 3 and 4) |
 | Browser test, including test message, approval with correction and choosing a signal | 1 passed |
 | Upgrade of a Phase 1 database | Settings kept |
 
@@ -106,10 +121,10 @@ Until then, written plans of this kind always need approval and are never marked
 
 ## Known limitations
 
-- Telegram keeps unread messages for about a day. Anything older is lost if the PC was off longer.
-- Telegram does not tell bots about deleted messages, so a deleted signal stays until it expires or is cancelled.
+- For a bot, Telegram keeps unread messages for about a day. Anything older is lost if the PC was off longer.
+- Deleted messages are not noticed, so a deleted signal stays until it expires or is cancelled.
 - A forwarded message no longer shows what it replied to, so an update may need your choice of signal.
-- Groups are not read, because any member could post a signal.
+- With a bot, groups are not read, because any member could post a signal. With your account, only administrators count.
 - The rules read English. Other languages need the AI reader; without it they go to approval or are logged as not understood.
 - Messages are handled one at a time, in order. A slow AI answer delays the next message by up to about a minute.
 - Symbols are not yet checked against what Exness offers (Phase 8), and prices are not compared with the market (Phase 6).
@@ -124,7 +139,7 @@ Until then, written plans of this kind always need approval and are never marked
 | For | What |
 |---|---|
 | Checking Phase 2 | 10-20 real messages, including updates and cancellations. Optional: an Anthropic API key, entered in Settings |
-| Finishing Phase 3 | A bot from @BotFather, connected in Signal sources, and either a channel admin who adds it or messages you forward |
+| Finishing Phase 3 | Sign in under Signal sources with your own Telegram account and choose the signal chat. Steps are in docs/TELEGRAM.md |
 | Phase 4 | Permission from the channel owner to process the stream, or recordings you are allowed to use |
 | Phase 8 | Exness's written answer on whether your account can use the Trading API, whether demo accounts can, and whether AI-assisted automation is allowed |
 

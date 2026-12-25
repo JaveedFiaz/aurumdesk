@@ -306,7 +306,7 @@ describe('reliability', () => {
     await api('PUT', '/api/sources/telegram/paused', { paused: true });
     await deliver(post(10, BUY));
     expect(await messages()).toHaveLength(0);
-    expect((await listIntegrations(ctx.db))[0]).toMatchObject({ state: 'PAUSED', detail: 'Paused by you' });
+    expect((await listIntegrations(ctx.db)).find((c) => c.id === 'telegram')).toMatchObject({ state: 'PAUSED', detail: 'Paused by you' });
     await api('PUT', '/api/sources/telegram/paused', { paused: false });
     await api('PUT', '/api/controls/monitoring', { enabled: false });
     await deliver();
@@ -319,7 +319,7 @@ describe('reliability', () => {
   it('does not claim to be connected when nothing is reading', async () => {
     await ready();
     await ctx.db.query("UPDATE integrations SET updated_at = now() - interval '2 minutes' WHERE id = 'TELEGRAM'");
-    expect((await listIntegrations(ctx.db))[0]).toMatchObject({ state: 'DOWN', detail: 'The background worker is not reading' });
+    expect((await listIntegrations(ctx.db)).find((c) => c.id === 'telegram')).toMatchObject({ state: 'DOWN', detail: 'The background worker is not reading' });
   });
 
   it('runs by itself, reacts to a pause at once and stops cleanly', async () => {

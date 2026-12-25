@@ -151,4 +151,16 @@ export interface TelegramSource {
   lastEventAt: string | null;
   chats: TelegramChat[];
 }
+export interface AccountChat { id: string; type: 'CHANNEL' | 'PRIVATE' | 'GROUP'; title: string }
+/** Reading with the owner's own Telegram account. */
+export interface TelegramAccount {
+  status: TelegramSource['status'];
+  detail: string;
+  name: string | null;
+  chat: AccountChat | null;
+  paused: boolean;
+  lastEventAt: string | null;
+  /** What a sign-in in progress is waiting for. */
+  step: { need: 'CODE' | 'PASSWORD'; sentTo: string } | null;
+}
 export interface SourceCheck { ok: boolean; text: string }

@@ -3,6 +3,7 @@ import { buildApp } from '../src/app.js';
 import { Bus } from '../src/bus.js';
 import { loadConfig } from '../src/config.js';
 import { createDb } from '../src/db/index.js';
+import type { OpenAccount } from '../src/telegram/account.js';
 import { migrate } from '../src/db/migrate.js';
 
 export const TEST_DB = process.env.TEST_DATABASE_URL ?? 'postgres://agent:agent@127.0.0.1:55432/agent_test';
@@ -23,11 +24,11 @@ export async function freshDb() {
   return db;
 }
 
-export async function startApp(opts: { executionAvailable?: boolean; redisUrl?: string; aiBaseUrl?: string; env?: NodeJS.ProcessEnv } = {}) {
+export async function startApp(opts: { executionAvailable?: boolean; redisUrl?: string; aiBaseUrl?: string; openAccount?: OpenAccount; env?: NodeJS.ProcessEnv } = {}) {
   const db = await freshDb();
   const bus = new Bus(opts.redisUrl ?? TEST_REDIS);
   if (!opts.redisUrl) await new Promise<void>((r) => (bus.redis.status === 'ready' ? r() : bus.redis.once('ready', () => r())));
-  const app = await buildApp({ config: testConfig(opts.env), db, bus, executionAvailable: opts.executionAvailable, aiBaseUrl: opts.aiBaseUrl });
+  const app = await buildApp({ config: testConfig(opts.env), db, bus, executionAvailable: opts.executionAvailable, aiBaseUrl: opts.aiBaseUrl, openAccount: opts.openAccount });
   return { app, db, bus, close: async () => { await app.close(); bus.close(); await db.end(); } };
 }
 
