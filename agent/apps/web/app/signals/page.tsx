@@ -94,7 +94,7 @@ function Feed() {
   return (
     <section className="panel mt-4" aria-label="Signals">
       <div className="grid grid-cols-2 gap-3 border-b border-line p-4 lg:grid-cols-4">
-        <label>Source<select className="field mt-1" value={filter.source} onChange={set('source')}><option value="">All</option>{SOURCES.map((s) => <option key={s} value={s}>{SOURCE_LABEL[s]}</option>)}</select></label>
+        <label>Source<select className="field mt-1" value={filter.source} onChange={set('source')}><option value="">All</option>{SOURCES.filter((s) => s !== 'WHATSAPP').map((s) => <option key={s} value={s}>{SOURCE_LABEL[s]}</option>)}</select></label>
         <label>Instrument<input className="field mt-1 uppercase placeholder:normal-case" value={filter.instrument} onChange={set('instrument')} placeholder="All" spellCheck={false} /></label>
         <label>Direction<select className="field mt-1" value={filter.direction} onChange={set('direction')}><option value="">All</option><option value="BUY">Buy</option><option value="SELL">Sell</option></select></label>
         <label>Status<select className="field mt-1" value={filter.status} onChange={set('status')}><option value="">All</option>{SIGNAL_STATUSES.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}</select></label>

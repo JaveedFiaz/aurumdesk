@@ -8,7 +8,7 @@ Updated 2026-12-25. Current state: **Phase 4, first part (chart pictures) built.
 | 2. Signal engine | Done, except that no real channel messages or AI key were available to test with |
 | 3. Telegram | Built and tested against a stand-in. Not yet tested with real messages |
 | 4. YouTube audio and chart analysis | Chart pictures built. Livestream audio and video not started |
-| 5. WhatsApp forwarding | Not started |
+| 5. WhatsApp forwarding | Dropped by the owner. Signals come from Telegram |
 | 6. Risk engine | Not started (signal lifetime and blocked instruments are applied; the other limits are only stored) |
 | 7. Paper trading | Not started |
 | 8. Exness demo | Not started, depends on Exness (see below) |
@@ -98,7 +98,8 @@ The channel posts plans as chart pictures, for example: "Long above 48,050 / 48,
 | Read the picture: instrument, timeframe, both sides, entry, stop and target from the drawn boxes and price labels | Done |
 | Keep a plan as "waiting". Trigger one side only after a break, a candle close ("cc", confirmed by the owner) and a retest | 6 and 7. The order proposed to the owner: a candle closes beyond the level, price returns to it, then enter. To be confirmed before it is built |
 | **Wider stop on BTCUSD: 350 points from the entry by default** (confirmed by the owner, range 300 to 400, 1 point taken as 1 dollar), instead of the chart's stop (58 on this chart). The original stop stays in the history | 6 |
-| Stop distance for gold and other instruments | 6. Not decided yet |
+| **Stop on gold (XAUUSD): 8 to 10 dollars from the entry** (stated by the owner). Default 9, the middle, adjustable in Risk limits | 6 |
+| Stop distance for other instruments | 6. Not decided yet. Without one, the signal needs approval |
 | A wider stop means a smaller position, so the money at risk stays within the limits | 6 |
 
 Until then, written plans of this kind always need approval and are never marked "Clear".
@@ -125,7 +126,6 @@ Until then, written plans of this kind always need approval and are never marked
 | Checking Phase 2 | 10-20 real messages, including updates and cancellations. Optional: an Anthropic API key, entered in Settings |
 | Finishing Phase 3 | A bot from @BotFather, connected in Signal sources, and either a channel admin who adds it or messages you forward |
 | Phase 4 | Permission from the channel owner to process the stream, or recordings you are allowed to use |
-| Phase 5 | Nothing: messages are forwarded by hand |
 | Phase 8 | Exness's written answer on whether your account can use the Trading API, whether demo accounts can, and whether AI-assisted automation is allowed |
 
 Exness API access is unconfirmed. Secondary sources conflict, and one says it is limited to certain countries.

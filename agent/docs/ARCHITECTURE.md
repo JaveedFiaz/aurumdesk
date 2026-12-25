@@ -1,7 +1,7 @@
 # Architecture
 
 ```
-Telegram / YouTube / WhatsApp            (Phases 3-5)
+Telegram / YouTube                       (Phases 3-4)
         |  raw events, stored unchanged
         v
   rules, then optional AI                (Phase 2)   readers only propose data

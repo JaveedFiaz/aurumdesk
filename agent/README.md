@@ -1,6 +1,6 @@
 # AurumDesk Agent
 
-A trading agent for this PC. It will read signals from Telegram, YouTube and WhatsApp, check them
+A trading agent for this PC. It will read signals from Telegram and YouTube, check them
 against fixed risk rules, and trade them on a **paper or Exness demo account only**.
 
 **Today (Phase 4, first part):** it reads messages and chart pictures from Telegram, checks them, matches updates to earlier signals

@@ -15,7 +15,6 @@ export default function SourcesPage() {
         <h2 className="sr-only">Other sources</h2>
         <ul className="divide-y divide-line">
           <li className="flex justify-between px-4 py-3"><span className="font-semibold">YouTube</span><span className="text-dim">Arrives in Phase 4</span></li>
-          <li className="flex justify-between px-4 py-3"><span className="font-semibold">WhatsApp</span><span className="text-dim">Arrives in Phase 5</span></li>
         </ul>
       </section>
     </>
