@@ -29,7 +29,7 @@ const NOISE = [
   /#\s?\d+/g,
 ];
 
-const HEDGE = /\b(?:if|unless|might|may|could|would|should we|maybe|perhaps|possible|possibly|potential|potentially|looking (?:for|to|at)|watch(?:ing)?|waiting|wait for|wait until|wait|consider(?:ing)?|thinking|plan(?:ning)?|expect(?:ing)?|prefer|bias|likely|only (?:after|when|above|below)|on (?:a )?(?:break|retest|confirmation)|after (?:a )?(?:break|retest|confirmation)|once|idea)\b|\?/;
+const HEDGE = /\b(?:if|unless|might|may|could|would|should we|maybe|perhaps|possible|possibly|potential|potentially|looking (?:for|to|at)|watch(?:ing)?|waiting|wait for|wait until|wait|consider(?:ing)?|thinking|plan(?:ning)?|expect(?:ing)?|prefer|bias|likely|only (?:after|when|above|below)|on (?:a )?(?:break|retest|confirmation)|after (?:a )?(?:break|retest|confirmation)|once|idea|re-?tests?|candle (?:close|closing|closes)|need cc|cc)\b|\?|\b(?:buy|sell|long|short|entry)\b[^\d\n]{0,15}\b(?:above|below|over|under)\s+\d/;
 const NEGATED = /\b(?:do not|don't|dont|never|no need to|not (?:to )?|avoid|stop)\s+(?:\w+\s+){0,2}?(?:buy|buying|sell|selling|long|short|enter|close|closing|cancel|move|exit|take|trade)\b|\bno (?:trades?|entry|buy|sell)\b/;
 const PAST = /\b(?:was|were|had|yesterday|last (?:week|night|month)|bought|sold|results?|recap|earlier)\b/;
 /** Words that suggest the trade described is finished or already managed. */
@@ -282,6 +282,10 @@ function readMessage(raw: string): ExtractedEvent[] {
       return splitSetups(text).map(readTrade);
     }
   }
+
+  // A plan with a long and a short side is neither a trade nor an update until one side is triggered.
+  const sides = new Set(directions.map((d) => (/buy|long/.test(d[0]) ? 'BUY' : 'SELL')));
+  if (sides.size > 1 && HEDGE.test(text) && /\d/.test(text)) return [{ ...blank('UNKNOWN'), extraction_confidence: 0.3 }];
 
   if (!past) {
     const updates = readUpdates(text);

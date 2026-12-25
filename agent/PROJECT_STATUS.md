@@ -70,6 +70,19 @@ The optional AI reader (Settings) handles only what the rules cannot read. It ca
 
 **Not tested:** Windows itself, including the `.bat` files, Windows PowerShell 5.1 and the hardware detection in `check-pc.ps1`.
 
+## Requirements from the owner's example (BTCUSD chart, 15 minutes)
+
+The channel posts plans as chart pictures, for example: "Long above 48,050 / 48,100 with retest", "Short entry below 47,500 with retest", "No retest no trade", "Need retest & cc".
+
+| Requirement | Phase |
+|---|---|
+| Read the picture: instrument, timeframe, both sides, entry, stop and target from the drawn boxes and price labels | 4 |
+| Keep a plan as "waiting". Trigger one side only after a break, a candle close and a retest | 4, 6 and 7. The exact rules are not agreed yet |
+| **Wider stop on BTCUSD: 300 to 400 points (dollars) from the entry**, instead of the chart's stop (58 on this chart). The original stop stays in the history | 6 |
+| A wider stop means a smaller position, so the money at risk stays within the limits | 6 |
+
+Until then, written plans of this kind always need approval and are never marked "Clear".
+
 ## Known limitations
 
 - Telegram keeps unread messages for about a day. Anything older is lost if the PC was off longer.

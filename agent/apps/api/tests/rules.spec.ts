@@ -36,3 +36,22 @@ describe('text the rules cannot fully read', () => {
     expect(extractWithRules('शुभ प्रभात')[0]!.event_type).toBe('COMMENTARY');
   });
 });
+
+describe('conditional plans, as drawn on the channel\'s charts', () => {
+  it.each([
+    'BTCUSD long above 48050 / 48100 with retest SL 48013 TP 48687',
+    'BTCUSD long above 48050 SL 48013 TP 48687',
+    'BTCUSD long 48071 with retest SL 48013 TP 48687',
+    'BTCUSD short entry below 47500 with retest, SL 47545 TP 46932',
+    'BTCUSD long 48071 SL 48013 TP 48687 after candle close',
+    'BTCUSD long 48071 SL 48013 TP 48687, need cc',
+  ])('is never clear: %s', (text) => {
+    const [e] = extractWithRules(text);
+    expect(e).toMatchObject({ event_type: 'NEW_TRADE', instrument: 'BTCUSD' });
+    expect(e!.ambiguities).not.toEqual([]);
+  });
+  it('does not turn a two-sided plan into a trade or an update', () => {
+    const plan = 'BTC USD 15 MIN TF\nWAIT FOR RETEST\nNO RETEST NO TRADE\nLONG ABOVE 48,050 / 48,100 WITH RETEST\nSCALPING BELOW 47,750\nSHORT ENTRY BELOW 47,500 WITH RETEST';
+    expect(extractWithRules(plan).map((e) => e.event_type)).toEqual(['UNKNOWN']);
+  });
+});
