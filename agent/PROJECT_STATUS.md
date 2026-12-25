@@ -96,8 +96,9 @@ The channel posts plans as chart pictures, for example: "Long above 48,050 / 48,
 | Requirement | Phase |
 |---|---|
 | Read the picture: instrument, timeframe, both sides, entry, stop and target from the drawn boxes and price labels | Done |
-| Keep a plan as "waiting". Trigger one side only after a break, a candle close and a retest | 4, 6 and 7. The exact rules are not agreed yet |
-| **Wider stop on BTCUSD: 300 to 400 points (dollars) from the entry**, instead of the chart's stop (58 on this chart). The original stop stays in the history | 6 |
+| Keep a plan as "waiting". Trigger one side only after a break, a candle close ("cc", confirmed by the owner) and a retest | 6 and 7. The order proposed to the owner: a candle closes beyond the level, price returns to it, then enter. To be confirmed before it is built |
+| **Wider stop on BTCUSD: 350 points from the entry by default** (confirmed by the owner, range 300 to 400, 1 point taken as 1 dollar), instead of the chart's stop (58 on this chart). The original stop stays in the history | 6 |
+| Stop distance for gold and other instruments | 6. Not decided yet |
 | A wider stop means a smaller position, so the money at risk stays within the limits | 6 |
 
 Until then, written plans of this kind always need approval and are never marked "Clear".
