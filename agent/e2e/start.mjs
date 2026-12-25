@@ -1,6 +1,7 @@
 // Starts the built agent on port 4100 with an empty database, for the browser test.
 import { spawn } from 'node:child_process';
 import pg from 'pg';
+import { startFakeTelegram } from './fake-telegram.mjs';
 
 const DATABASE_URL = process.env.TEST_DATABASE_URL ?? 'postgres://agent:agent@127.0.0.1:55432/agent_test';
 if (!new URL(DATABASE_URL).pathname.endsWith('_test')) throw new Error('TEST_DATABASE_URL must name a database ending in _test');
@@ -9,13 +10,14 @@ await db.connect();
 await db.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public');
 await db.end();
 
+const telegram = await startFakeTelegram(4101);
 const env = {
-  ...process.env, DATABASE_URL, PORT: '4100', HOST: '127.0.0.1',
+  ...process.env, DATABASE_URL, PORT: '4100', TELEGRAM_API_URL: telegram.url, HOST: '127.0.0.1',
   REDIS_URL: process.env.TEST_REDIS_URL ?? 'redis://127.0.0.1:56379',
   ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
 };
 const children = ['server', 'worker'].map((n) => spawn(process.execPath, [`apps/api/dist/${n}.js`], { env, stdio: 'inherit' }));
-const stop = () => children.forEach((c) => c.kill());
+const stop = () => { children.forEach((c) => c.kill()); telegram.close(); };
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);
 children.forEach((c) => c.on('exit', (code) => { stop(); process.exitCode ||= code ?? 0; }));

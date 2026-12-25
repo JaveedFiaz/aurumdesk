@@ -1,23 +1,39 @@
 # Project status
 
-Updated 2026-12-25. Current state: **Phase 2 complete, waiting for review.**
+Updated 2026-12-25. Current state: **Phase 3 built, waiting for a first test with your own bot.**
 
 | Phase | State |
 |---|---|
 | 1. Foundation | Done |
 | 2. Signal engine | Done, except that no real channel messages or AI key were available to test with |
-| 3. Telegram | Next |
-| 4. YouTube audio and chart analysis | Not started |
+| 3. Telegram | Built and tested against a stand-in. Not yet tested with real Telegram |
+| 4. YouTube audio and chart analysis | Next |
 | 5. WhatsApp forwarding | Not started |
 | 6. Risk engine | Not started (signal lifetime and blocked instruments are applied; the other limits are only stored) |
 | 7. Paper trading | Not started |
 | 8. Exness demo | Not started, depends on Exness (see below) |
-| 9. Final dashboard | Started: Overview, Signal feed, Approvals, Risk limits, System logs, Settings |
+| 9. Final dashboard | Started: Overview, Signal feed, Approvals, Signal sources, Risk limits, System logs, Settings |
 | 10. Reliability and deployment | Started: Docker, Windows scripts, restart recovery |
+
+## Phase 3: Telegram
+
+Set up in **Signal sources**; steps are in [docs/TELEGRAM.md](docs/TELEGRAM.md).
+
+| Requirement | State |
+|---|---|
+| Official Bot API, token stored encrypted | Done |
+| New and edited channel messages, captions, replies, original ids and times | Done |
+| Private forwarding inbox when the bot cannot join the channel | Done |
+| Nothing is read until the owner allows the channel or chat | Done |
+| Test, pause, change and remove the connection; outages and lost access are logged | Done |
+| Edits do not repeat an instruction, undo a later stop change or revive an ended trade | Done |
+| Pictures and voice messages | Recorded and shown as not read. Reading them comes with Phase 4 |
+
+**Not tested:** the real Telegram service. The tests use a stand-in (`e2e/fake-telegram.mjs`) that follows the published API description.
 
 ## Phase 2: signal engine
 
-A message is stored unchanged, read, checked and shown in the Signal feed. There is no source yet, so messages come from **Signal feed > Test a message**.
+A message is stored unchanged, read, checked and shown in the Signal feed. Messages come from Telegram or from **Signal feed > Test a message**.
 
 | Situation | What happens |
 |---|---|
@@ -35,7 +51,7 @@ The optional AI reader (Settings) handles only what the rules cannot read. It ca
 
 | Check | Result |
 |---|---|
-| API, engine, rules and database tests on real PostgreSQL and Redis | 193 passed |
+| API, engine, rules and database tests on real PostgreSQL and Redis | 193 passed (217 with Phase 3) |
 | Browser test, including test message, approval with correction and choosing a signal | 1 passed |
 | Upgrade of a Phase 1 database | Settings kept |
 
@@ -56,6 +72,10 @@ The optional AI reader (Settings) handles only what the rules cannot read. It ca
 
 ## Known limitations
 
+- Telegram keeps unread messages for about a day. Anything older is lost if the PC was off longer.
+- Telegram does not tell bots about deleted messages, so a deleted signal stays until it expires or is cancelled.
+- A forwarded message no longer shows what it replied to, so an update may need your choice of signal.
+- Groups are not read, because any member could post a signal.
 - The rules read English. Other languages need the AI reader; without it they go to approval or are logged as not understood.
 - Messages are handled one at a time, in order. A slow AI answer delays the next message by up to about a minute.
 - Symbols are not yet checked against what Exness offers (Phase 8), and prices are not compared with the market (Phase 6).
@@ -70,7 +90,7 @@ The optional AI reader (Settings) handles only what the rules cannot read. It ca
 | For | What |
 |---|---|
 | Checking Phase 2 | 10-20 real messages, including updates and cancellations. Optional: an Anthropic API key, entered in Settings |
-| Phase 3 | A bot from @BotFather. It reads the VIP channel only if a channel admin adds it as admin; otherwise messages are forwarded to it |
+| Finishing Phase 3 | A bot from @BotFather, connected in Signal sources, and either a channel admin who adds it or messages you forward |
 | Phase 4 | Permission from the channel owner to process the stream, or recordings you are allowed to use |
 | Phase 5 | Nothing: messages are forwarded by hand |
 | Phase 8 | Exness's written answer on whether your account can use the Trading API, whether demo accounts can, and whether AI-assisted automation is allowed |

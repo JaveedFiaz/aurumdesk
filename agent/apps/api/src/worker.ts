@@ -7,6 +7,7 @@ import { migrateWhenReady, onShutdown } from './runtime.js';
 import { getAiOptions, setAiStatus } from './signals/ai-settings.js';
 import { SignalEngine } from './signals/engine.js';
 import { HEARTBEAT_KEY } from './status.js';
+import { TelegramReader } from './telegram/reader.js';
 
 const config = loadConfig();
 const db = createDb(config.DATABASE_URL);
@@ -36,12 +37,16 @@ for (const w of [worker, signalWorker]) w.on('failed', (job, e) => {
   void audit(db, bus, { level: 'ERROR', category: 'SYSTEM', event: 'JOB_FAILED', message: `Background job ${job?.name ?? 'unknown'} failed`, data: { reason: e.message, jobId: job?.id } });
 });
 
+const telegram = new TelegramReader({ db, bus, config, engine, onStored: () => { engine.drain().catch(report('signal engine')); } });
+telegram.start();
+
 await queue.upsertJobScheduler('heartbeat', { every: 10_000 }, { name: 'heartbeat' });
 await signalQueue.upsertJobScheduler('sweep', { every: 5_000 }, { name: 'sweep' });
 await audit(db, bus, { category: 'SYSTEM', event: 'SERVICE_STARTED', message: 'Background worker started' });
 console.log('Background worker started');
 
 onShutdown(async () => {
+  await telegram.stop();
   await signalWorker.close();
   await signalQueue.close();
   await worker.close();

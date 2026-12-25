@@ -129,4 +129,26 @@ export type RealtimeEvent =
   | { type: 'settings'; payload: SystemSettings }
   | { type: 'log'; payload: LogEntry }
   /** Signals, messages or approvals changed: read them again. */
-  | { type: 'signals' };
+  | { type: 'signals' }
+  /** The state of a signal source changed: read it again. */
+  | { type: 'sources' }
+  /** For the worker: the Telegram settings changed. */
+  | { type: 'telegram' };
+
+export interface TelegramChat {
+  id: string;
+  type: 'CHANNEL' | 'PRIVATE' | 'GROUP';
+  title: string;
+  status: 'NEW' | 'ALLOWED' | 'BLOCKED';
+  canRead: boolean;
+  lastMessageAt: string | null;
+}
+export interface TelegramSource {
+  status: 'NOT_CONFIGURED' | 'CONNECTED' | 'DISCONNECTED' | 'PAUSED';
+  detail: string;
+  bot: string | null;
+  paused: boolean;
+  lastEventAt: string | null;
+  chats: TelegramChat[];
+}
+export interface SourceCheck { ok: boolean; text: string }

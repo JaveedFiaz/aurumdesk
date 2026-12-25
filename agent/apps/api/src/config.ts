@@ -17,6 +17,11 @@ const schema = z.object({
   ALLOW_NON_LOOPBACK: bool,
   /** Set to 1 when served over HTTPS. */
   COOKIE_SECURE: bool,
+  /** Only changed for tests or a self-hosted Bot API server. It receives the bot token. */
+  TELEGRAM_API_URL: z.string().default('https://api.telegram.org').refine((v) => {
+    const u = URL.parse(v);
+    return u?.protocol === 'https:' || (u?.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(u.hostname));
+  }, 'must be https, or http on this computer').transform((v) => v.replace(/\/+$/, '')),
   WEB_DIR: z.string().optional(),
 });
 

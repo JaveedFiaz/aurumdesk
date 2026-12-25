@@ -2,7 +2,7 @@
 import { SIGNAL_STATUSES, SOURCES, type Message, type Signal, type SignalEvent, type SignalLevels, type SignalStatus } from '@agent/shared';
 import { Fragment, useState, type FormEvent } from 'react';
 import { useAgent, useLive } from '../../components/session';
-import { entryText, eventText, Quote, Reasons, SOURCE_LABEL, Status, statusLabel, Trade } from '../../components/signal';
+import { entryText, eventText, Origin, Quote, Reasons, SOURCE_LABEL, Status, statusLabel, Trade } from '../../components/signal';
 import { api, errorText, time } from '../../lib/api';
 
 export default function SignalsPage() {
@@ -55,6 +55,7 @@ function TestMessage() {
 function Reading({ m }: { m: Message }) {
   if (!m.events) return <span className="text-dim">Waiting to be read</span>;
   if (!m.events.length) return <span className="text-down">Could not be processed. See the system logs.</span>;
+  if (m.media && !m.text.trim()) return <span className="text-warn">{`A ${m.media}, which the agent cannot read yet`}</span>;
   return <>{m.events.map((e, i) => <span key={i} className={`block ${e.event_type === 'COMMENTARY' ? 'text-dim' : e.event_type === 'UNKNOWN' ? 'text-warn' : ''}`}>{eventText(e)}</span>)}</>;
 }
 
@@ -63,13 +64,13 @@ function Messages() {
   return (
     <section className="panel mt-4" aria-label="Messages">
       {error && <p role="alert" className="px-4 py-3 text-down">{error}</p>}
-      {data?.messages.length === 0 && <p className="px-4 py-6 text-dim">No messages yet. Real sources are connected from Phase 3.</p>}
+      {data?.messages.length === 0 && <p className="px-4 py-6 text-dim">No messages yet. Connect one in Signal sources.</p>}
       <ul className="divide-y divide-line">
         {data?.messages.map((m) => (
           <li key={m.id} className="grid gap-x-6 gap-y-2 px-4 py-3 lg:grid-cols-[9rem_1fr_1fr]">
-            <p className="text-dim"><span className="block tabular-nums">{time(m.occurredAt)}</span>{SOURCE_LABEL[m.source]}{m.revision > 0 && ', edited'}</p>
+            <p className="text-dim"><span className="block tabular-nums">{time(m.occurredAt)}</span>{m.channel ? `${SOURCE_LABEL[m.source]}, ${m.channel}` : SOURCE_LABEL[m.source]}{m.revision > 0 && ', edited'}</p>
             <p className="break-words whitespace-pre-wrap">{m.text}</p>
-            <div><Reading m={m} />{m.extractor && m.extractor !== 'rules' && <span className="text-dim">Read by {m.extractor}</span>}</div>
+            <div><Reading m={m} />{m.media && m.text.trim() && <span className="block text-dim">The attached {m.media} was not read</span>}{m.extractor && m.extractor !== 'rules' && <span className="text-dim">Read by {m.extractor}</span>}</div>
           </li>
         ))}
       </ul>
@@ -96,7 +97,7 @@ function Feed() {
         <label>Status<select className="field mt-1" value={filter.status} onChange={set('status')}><option value="">All</option>{SIGNAL_STATUSES.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}</select></label>
       </div>
       {error && <p role="alert" className="px-4 py-3 text-down">{error}</p>}
-      {data?.signals.length === 0 && <p className="px-4 py-6 text-dim">{filtered ? 'No signals match these filters.' : 'No signals yet. Test one above. Real sources are connected from Phase 3.'}</p>}
+      {data?.signals.length === 0 && <p className="px-4 py-6 text-dim">{filtered ? 'No signals match these filters.' : 'No signals yet. Test one above, or connect Telegram in Signal sources.'}</p>}
       {!!data?.signals.length && (
         <div className="overflow-x-auto">
           <table className="w-full text-left">
@@ -105,7 +106,7 @@ function Feed() {
               {data.signals.map((s) => (
                 <Fragment key={s.id}>
                   <tr className="cursor-pointer border-t border-line tabular-nums hover:bg-raised [&>td]:px-4 [&>td]:py-2.5" onClick={() => setOpen(open === s.id ? null : s.id)}>
-                    <td className="whitespace-nowrap text-dim">{time(s.signalledAt)}</td><td>{SOURCE_LABEL[s.source]}</td>
+                    <td className="whitespace-nowrap text-dim">{time(s.signalledAt)}</td><td><Origin s={s} /></td>
                     <td><button aria-expanded={open === s.id} className="hover:underline"><Trade s={s} /></button></td>
                     <td className="whitespace-nowrap">{entryText(s)}</td><td>{s.stopLoss ?? 'none'}</td><td>{s.takeProfit.join(', ') || 'none'}</td>
                     <td>{Math.round(s.confidence * 100)}%</td><td><Status status={s.status} /></td>
@@ -143,7 +144,7 @@ function Detail({ s }: { s: Signal }) {
       <div className="space-y-3">
         <Quote text={s.text} />
         {s.reasons.length > 0 && <Reasons reasons={s.reasons} />}
-        <p className="text-dim">Read by {s.extractor}.{s.timeframe && ` Timeframe ${s.timeframe}.`}{s.expiresAt && ` Valid until ${time(s.expiresAt)}.`}{['PENDING', 'APPROVED'].includes(s.status) && ' Not executed: paper trading arrives in Phase 7.'}</p>
+        <p className="text-dim">{s.channel && `From ${s.channel}. `}Read by {s.extractor}.{s.timeframe && ` Timeframe ${s.timeframe}.`}{s.expiresAt && ` Valid until ${time(s.expiresAt)}.`}{['PENDING', 'APPROVED'].includes(s.status) && ' Not executed: paper trading arrives in Phase 7.'}</p>
       </div>
       <div>
         <h3 className="font-semibold">History</h3>

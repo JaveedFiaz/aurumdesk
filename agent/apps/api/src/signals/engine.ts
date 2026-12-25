@@ -18,6 +18,17 @@ const COMPLETION_MINUTES = 10;
 const UPDATE_DAYS = 7;
 const MAX_ATTEMPTS = 5;
 
+/** An attachment. Kept so that Phase 4 can read pictures and speech. */
+export interface Media {
+  type: 'photo' | 'voice message' | 'video' | 'file' | 'poll' | 'story' | 'paid media';
+  fileId?: string;
+  fileKey?: string;
+  mimeType?: string;
+  /** Attachments sent together share this. */
+  group?: string;
+}
+const KIND: Partial<Record<Media['type'], string>> = { photo: 'IMAGE', 'voice message': 'VOICE', video: 'VIDEO' };
+
 export interface Incoming {
   source: Source;
   channelId: string;
@@ -26,9 +37,14 @@ export interface Incoming {
   occurredAt: Date;
   /** External id of the message this one replies to. */
   replyTo?: string;
+  /** Name of the channel or chat, for display. */
+  channel?: string;
+  media?: Media;
+  /** Things the text alone does not show, such as crossed-out words. They always lead to a question. */
+  doubts?: string[];
 }
 
-interface SourceEvent { id: string; source: Source; channel_id: string; external_id: string; revision: number; body: string | null; raw: { replyTo?: string }; occurred_at: Date }
+interface SourceEvent { id: string; source: Source; channel_id: string; external_id: string; revision: number; body: string | null; raw: Pick<Incoming, 'replyTo' | 'channel' | 'media' | 'doubts'>; occurred_at: Date }
 interface Context { tx: Queryable; source: SourceEvent; risk: RiskConfig; logs: AuditInput[]; extractor: string }
 
 const describe = (s: SignalLevels) => `${s.direction ?? 'Unclear'} ${s.instrument ?? 'unknown instrument'}`;
@@ -50,7 +66,12 @@ export class SignalEngine {
 
   /** Stores a message exactly as received. A repeat is ignored; a changed text becomes a new revision. */
   async ingest(m: Incoming): Promise<{ id: string; isNew: boolean }> {
-    const hash = createHash('sha256').update(m.text).digest('hex');
+    const clean = (s: string) => s.toWellFormed().replaceAll('\0', ''); // PostgreSQL cannot store these.
+    const text = clean(m.text);
+    // Crossing out a signal or replacing its chart is an edit too, although the words stay the same.
+    const extra = [m.media?.fileKey, ...(m.doubts ?? [])].filter(Boolean);
+    const hash = createHash('sha256').update([text, ...extra].join('\0')).digest('hex');
+    const raw = { ...(m.replyTo && { replyTo: m.replyTo }), ...(m.channel && { channel: clean(m.channel) }), ...(m.media && { media: m.media }), ...(m.doubts?.length && { doubts: m.doubts }) };
     return transaction(this.db, async (tx) => {
       await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`message:${m.source}:${m.channelId}:${m.externalId}`]);
       const { rows } = await tx.query<{ id: string; revision: number; content_hash: string }>(
@@ -60,8 +81,8 @@ export class SignalEngine {
       if (last?.content_hash === hash) return { id: last.id, isNew: false };
       const inserted = await tx.query<{ id: string }>(
         `INSERT INTO source_events (source, channel_id, external_id, revision, kind, body, content_hash, raw, occurred_at)
-         VALUES ($1,$2,$3,$4,'TEXT',$5,$6,$7,$8) RETURNING id`,
-        [m.source, m.channelId, m.externalId, last ? last.revision + 1 : 0, m.text, hash, m.replyTo ? { replyTo: m.replyTo } : {}, m.occurredAt]);
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+        [m.source, m.channelId, m.externalId, last ? last.revision + 1 : 0, m.media ? KIND[m.media.type] ?? 'OTHER' : 'TEXT', text, hash, raw, m.occurredAt]);
       return { id: inserted.rows[0]!.id, isNew: true };
     });
   }
@@ -91,6 +112,8 @@ export class SignalEngine {
       const ai = await this.ai();
       const extraction = await extract(event.body ?? '', ai);
       if (ai && (extraction.aiError || extraction.extractor !== 'rules')) await this.onAiResult(extraction.aiError ?? null);
+      const { doubts } = event.raw;
+      if (doubts?.length) extraction.events = extraction.events.map((e) => withDoubts(e, doubts));
       await this.apply(event, extraction);
       this.attempts.delete(event.id);
       return true;
@@ -116,6 +139,10 @@ export class SignalEngine {
         [source.id, x.extractor, JSON.stringify(x.events), x.aiError ? { aiError: x.aiError } : {}]);
       if (!claimed.rows.length) return [];
       if (x.aiError) logs.push({ level: 'WARN', category: 'AI', event: 'AI_FAILED', message: `${x.aiError} The rules were used instead.` });
+      const { media, channel } = source.raw;
+      if (media && !source.body?.trim() && !media.group) {
+        logs.push({ level: 'WARN', category: 'SOURCE', event: 'MEDIA_NOT_READ', message: `A ${media.type} without text arrived${channel ? ` from ${channel}` : ''}. The agent cannot read it yet, so check it yourself.` });
+      }
       const c: Context = { tx, source, risk: (await getSettings(tx)).risk, logs, extractor: x.extractor };
       if (!(source.revision > 0 && await this.applyEdit(c, x.events))) {
         for (const e of x.events) await this.applyEvent(c, e);
@@ -142,11 +169,9 @@ export class SignalEngine {
   // ---- New trades -------------------------------------------------------
 
   private async newTrade(c: Context, e: ExtractedEvent): Promise<void> {
-    const levels: SignalLevels = {
-      instrument: e.instrument, direction: e.direction, entryType: e.entry?.type ?? null, entryMin: e.entry?.min ?? null,
-      entryMax: e.entry?.max ?? null, stopLoss: e.stop_loss, takeProfit: e.take_profit,
-    };
+    const levels = levelsFrom(e);
     const reasons = validate(levels, { risk: c.risk, ambiguities: e.ambiguities, confidence: e.extraction_confidence });
+    reasons.push(...mediaNote(c.source));
     reasons.push(...await this.compare(c, levels));
     const expires = expiryOf(c.source.occurred_at, levels.entryType, c.risk);
     let status: SignalStatus = statusFor(reasons);
@@ -257,7 +282,7 @@ export class SignalEngine {
 
     const reasons = validate(levels, { risk: c.risk, ambiguities: s.event.ambiguities, confidence: s.confidence });
     // Comparisons with other signals still stand.
-    reasons.push(...s.reasons.filter((r) => ['conflict_direction', 'conflict_levels', 'already_ended', 'moved_on', 'edited'].includes(r.code)));
+    reasons.push(...s.reasons.filter((r) => ['conflict_direction', 'conflict_levels', 'already_ended', 'moved_on', 'edited', 'media_not_read'].includes(r.code)));
     if (e.stop_to_breakeven || e.target_reached !== null || e.event_type === 'PARTIAL_CLOSE') {
       if (!reasons.some((r) => r.code === 'moved_on')) reasons.push(confirm('moved_on', 'The presenter is already managing this trade, so its entry has probably passed.'));
     }
@@ -272,20 +297,26 @@ export class SignalEngine {
     const { source } = c;
     const earlier = await findSignals(c.tx, 'e.source = $1 AND e.channel_id = $2 AND e.external_id = $3 AND s.status = ANY($4)',
       [source.source, source.channel_id, source.external_id, OPEN]);
-    if (!earlier.length) return false;
+    if (!earlier.length) return this.editWithoutOpenSignal(c, events);
     c.logs.push({ category: 'SIGNAL', event: 'MESSAGE_EDITED', message: `The message behind ${earlier.map(describe).join(' and ')} was edited` });
 
     const trades = events.filter((e) => e.event_type === 'NEW_TRADE');
     const e = trades[0];
     const only = earlier[0]!;
     if (earlier.length === 1 && trades.length === 1 && events.length === 1 && only.status !== 'EXECUTED' && e) {
-      const levels: SignalLevels = {
-        instrument: e.instrument, direction: e.direction, entryType: e.entry?.type ?? null, entryMin: e.entry?.min ?? null,
-        entryMax: e.entry?.max ?? null, stopLoss: e.stop_loss, takeProfit: e.take_profit,
-      };
-      if (dedupeKey(levels) === dedupeKey(only)) return true; // Only the wording changed.
+      if (eventKey(e) === eventKey(only.event)) return true; // Only the wording changed.
+      // Only what the edit changed. Later messages may have moved the stop since, and that must stand.
+      const levels = levelsFrom(e);
+      const before = levelsFrom(only.event);
+      const now = levelsOf(only);
+      if (same(levels.stopLoss, before.stopLoss)) levels.stopLoss = now.stopLoss;
+      if (same(levels.takeProfit, before.takeProfit)) levels.takeProfit = now.takeProfit;
+      if (same([levels.entryType, levels.entryMin, levels.entryMax], [before.entryType, before.entryMin, before.entryMax])) Object.assign(levels, { entryType: now.entryType, entryMin: now.entryMin, entryMax: now.entryMax });
+      if (levels.instrument === before.instrument) levels.instrument = now.instrument;
+      if (levels.direction === before.direction) levels.direction = now.direction;
+      if (dedupeKey(levels) === dedupeKey(only) && !e.ambiguities.length) return true;
       const reasons = validate(levels, { risk: c.risk, ambiguities: e.ambiguities, confidence: e.extraction_confidence });
-      reasons.push(...await this.compare(c, levels, only.id));
+      reasons.push(...await this.compare(c, levels, only.id), ...only.reasons.filter((r) => r.code === 'moved_on'), ...mediaNote(source));
       await c.tx.query('UPDATE signals SET extraction = $2, confidence = $3 WHERE id = $1', [only.id, { extractor: c.extractor, event: e }, e.extraction_confidence]);
       await this.change(c, only, levels, statusFor(reasons), reasons, 'STATUS_CHANGE', e, 'edited');
       this.report(c, { ...levels, id: only.id }, statusFor(reasons), reasons);
@@ -297,6 +328,22 @@ export class SignalEngine {
       await this.change(c, s, levelsOf(s), s.status === 'EXECUTED' ? 'EXECUTED' : 'NEEDS_APPROVAL', reasons, 'STATUS_CHANGE', undefined, 'edited');
     }
     return true;
+  }
+
+  /** Nothing is open for this message. An edit must not repeat an instruction, or bring back a trade that ended. */
+  private async editWithoutOpenSignal(c: Context, events: ExtractedEvent[]): Promise<boolean> {
+    const { source } = c;
+    const key = [source.source, source.channel_id, source.external_id];
+    const previous = (await c.tx.query<{ events: ExtractedEvent[] }>(
+      `SELECT x.events FROM extractions x JOIN source_events e ON e.id = x.source_event_id
+       WHERE e.source = $1 AND e.channel_id = $2 AND e.external_id = $3 AND e.revision < $4 ORDER BY e.revision DESC LIMIT 1`, [...key, source.revision])).rows[0]?.events ?? [];
+    if (previous.map(eventKey).join() === events.map(eventKey).join()) return true;
+    const ended = (await findSignals(c.tx, 'e.source = $1 AND e.channel_id = $2 AND e.external_id = $3', key))
+      .some((s) => ['CANCELLED', 'CLOSED'].includes(s.status) || s.reasons.some((r) => r.code === 'rejected_by_user'));
+    const acted = previous.some((e) => !['NEW_TRADE', 'COMMENTARY', 'UNKNOWN'].includes(e.event_type));
+    const doubt = ended ? 'This is an edit of a message whose trade already ended.' : acted ? 'This message was edited after its first version was already used.' : null;
+    if (doubt) for (const [i, e] of events.entries()) events[i] = withDoubts(e, [doubt]);
+    return false;
   }
 
   // ---- Decisions --------------------------------------------------------
@@ -414,6 +461,16 @@ export class SignalEngine {
     c.logs.push({ level: status === 'PENDING' ? 'INFO' : 'WARN', category: 'SIGNAL', event: `SIGNAL_${status}`, message: `${describe(s)} ${text[status] ?? status}`, data: { signalId: s.id } });
   }
 }
+
+const levelsFrom = (e: ExtractedEvent): SignalLevels => ({
+  instrument: e.instrument, direction: e.direction, entryType: e.entry?.type ?? null, entryMin: e.entry?.min ?? null,
+  entryMax: e.entry?.max ?? null, stopLoss: e.stop_loss, takeProfit: e.take_profit,
+});
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** Equal for two readings that say the same thing. Field order is fixed because the database does not keep it. */
+const eventKey = (e: ExtractedEvent) => JSON.stringify([e.event_type, dedupeKey(levelsFrom(e)), e.stop_to_breakeven, e.target_reached, e.close_percent, e.ambiguities]);
+const withDoubts = (e: ExtractedEvent, doubts: string[]): ExtractedEvent => (e.event_type === 'COMMENTARY' ? e : { ...e, ambiguities: [...e.ambiguities, ...doubts] });
+const mediaNote = (s: SourceEvent): Reason[] => (s.raw.media ? [{ level: 'NOTE', code: 'media_not_read', message: `The attached ${s.raw.media.type} was not read.` }] : []);
 
 /** Moving a stop further away raises the risk of the trade, so it is never automatic. */
 function riskDoubts(s: Signal, e: ExtractedEvent): Reason[] {

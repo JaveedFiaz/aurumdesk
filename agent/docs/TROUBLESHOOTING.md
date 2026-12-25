@@ -7,6 +7,9 @@
 | "port is already allocated" | Another program uses port 4000. Change `AGENT_PORT` in `.env`, then run `start.bat`. |
 | "Unknown host" in the browser | Open the agent as `http://localhost:4000`. Other names and addresses are refused on purpose. |
 | "Too many attempts" at sign-in | Wait one minute. |
+| Telegram: "could not be reached" | Check the internet connection. Some countries and networks block Telegram; then the agent cannot use it either. |
+| Telegram: "Another program is already reading this bot" | Give the agent its own bot, or stop the other program. |
+| The channel does not appear | The bot must be added as an administrator, not a member. If it was added before you connected it, wait for the next channel message. |
 | Background worker shows Down | `docker compose restart worker`, then `docker compose logs --tail 50 worker`. |
 | Anything else | `docker compose logs --tail 100` in the `agent` folder. |
 

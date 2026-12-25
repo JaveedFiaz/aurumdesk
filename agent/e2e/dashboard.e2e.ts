@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { TOKEN } from './fake-telegram.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -79,6 +80,31 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/signals.png`, fullPage: true });
   await page.getByRole('button', { name: 'All messages' }).click();
   await expect(page.getByRole('region', { name: 'Messages' }).getByRole('listitem')).toHaveCount(4);
+
+  // Telegram, against the stand-in on port 4101: connect, allow the channel, receive a signal.
+  const channel = { id: -100777, type: 'channel', title: 'VIP signals' };
+  const telegram = (updates: object[], members = {}) => page.request.post('http://127.0.0.1:4101/control', { data: { updates, members } });
+  await page.getByRole('link', { name: 'Signal sources' }).click();
+  await page.getByLabel('Bot token').fill(`1234567:${'x'.repeat(35)}`);
+  await page.getByRole('button', { name: 'Connect' }).click();
+  await expect(page.getByRole('main').getByRole('alert')).toHaveText('Telegram did not accept the bot token. Nothing was changed.');
+  await page.getByLabel('Bot token').fill(TOKEN);
+  await page.getByRole('button', { name: 'Connect' }).click();
+  await expect(page.getByText('Connected. Reading as @agent_test_bot')).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/sources-new.png` });
+  await telegram([{ my_chat_member: { chat: channel, new_chat_member: { status: 'administrator' } } }], { [channel.id]: 'administrator' });
+  await page.getByRole('button', { name: 'Allow' }).click();
+  await expect(page.getByText('Waiting for the first message')).toBeVisible();
+  await telegram([{ channel_post: { message_id: 1, date: Math.floor(Date.now() / 1000), chat: channel, text: 'Silver sell now 48.20 SL 48.90 TP 47.10' } }]);
+  await expect(page.getByText('Last message')).toBeVisible();
+  await page.getByRole('button', { name: 'Test connection' }).click();
+  await expect(page.getByText('The bot is an administrator of VIP signals')).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/sources.png` });
+  await page.getByRole('link', { name: 'Signal feed' }).click();
+  await page.getByLabel('Source').selectOption('TELEGRAM');
+  await page.getByRole('button', { name: 'Sell XAGUSD' }).click();
+  await expect(page.getByText('From VIP signals.')).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/telegram-signal.png`, fullPage: true });
 
   // The AI reader cannot be turned on without a key.
   await page.getByRole('link', { name: 'Settings' }).click();

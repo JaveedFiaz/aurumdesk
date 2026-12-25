@@ -18,7 +18,7 @@ interface Agent {
 const Ctx = createContext<Agent | null>(null);
 
 /** Loads data, keeps it current while the page is open, and keeps showing the last good copy on errors. */
-export function useLive<T>(path: string) {
+export function useLive<T>(path: string, topic: 'signals' | 'sources' = 'signals') {
   const { onEvent, live } = useAgent();
   const [state, setState] = useState<{ path: string; data: T | null; error: string }>({ path, data: null, error: '' });
   const latest = useRef(0);
@@ -32,7 +32,7 @@ export function useLive<T>(path: string) {
     }
   }, [path]);
   useEffect(() => { void reload(); }, [reload, live]);
-  useEffect(() => onEvent((e) => { if (e.type === 'signals') void reload(); }), [onEvent, reload]);
+  useEffect(() => onEvent((e) => { if (e.type === topic) void reload(); }), [onEvent, reload, topic]);
   return { ...state, reload };
 }
 
@@ -108,8 +108,8 @@ function Connected({ user, onSignedOut, children }: { user: SessionUser; onSigne
       socket.onmessage = (m) => {
         const event = JSON.parse(m.data) as RealtimeEvent;
         if (event.type === 'settings') applySettings(event.payload);
-        else if (event.type === 'signals') void refresh();
-        else setOverview((o) => (o && !o.recent.some((r) => r.id === event.payload.id) ? { ...o, recent: [event.payload, ...o.recent].slice(0, 12) } : o));
+        else if (event.type === 'signals' || event.type === 'sources') void refresh();
+        else if (event.type === 'log') setOverview((o) => (o && !o.recent.some((r) => r.id === event.payload.id) ? { ...o, recent: [event.payload, ...o.recent].slice(0, 12) } : o));
         listeners.current.forEach((fn) => fn(event));
       };
       socket.onclose = () => {

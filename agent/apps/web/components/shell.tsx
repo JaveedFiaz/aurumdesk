@@ -11,7 +11,7 @@ const PAGES = [
   { href: '/signals/', label: 'Signal feed' },
   { href: '/approvals/', label: 'Approvals' },
   { label: 'Open positions', phase: 7 },
-  { label: 'Signal sources', phase: 3 },
+  { href: '/sources/', label: 'Signal sources' },
   { href: '/risk/', label: 'Risk limits' },
   { label: 'Trade history', phase: 7 },
   { href: '/logs/', label: 'System logs' },

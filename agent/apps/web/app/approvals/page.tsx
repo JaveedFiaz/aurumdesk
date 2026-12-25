@@ -71,7 +71,7 @@ function Card({ a, reload }: { a: Approval; reload: () => Promise<void> }) {
     <article className="panel p-4" aria-label={s ? `${s.direction ?? 'Unclear'} ${s.instrument ?? 'unknown'}` : eventText(a.update!)}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
         <h2 className="text-base font-semibold">{s ? <Trade s={s} /> : eventText(a.update!)}</h2>
-        <p className="text-dim">{SOURCE_LABEL[a.source]}, {time(s?.signalledAt ?? a.requestedAt)}{s?.expiresAt && `, valid until ${time(s.expiresAt)}`}</p>
+        <p className="text-dim">{SOURCE_LABEL[a.source]}{a.channel && ` (${a.channel})`}, {time(s?.signalledAt ?? a.requestedAt)}{s?.expiresAt && `, valid until ${time(s.expiresAt)}`}</p>
       </div>
       <div className="mt-3 grid gap-5 lg:grid-cols-2">
         <div><h3 className="mb-1 text-dim">Original message</h3><Quote text={a.text} /></div>

@@ -2,6 +2,8 @@ import type { ExtractedEvent, Reason, SignalLevels, SignalStatus, Source } from 
 
 export const SOURCE_LABEL: Record<Source, string> = { TELEGRAM: 'Telegram', YOUTUBE: 'YouTube', WHATSAPP: 'WhatsApp', REPLAY: 'Test' };
 
+export const Origin = ({ s }: { s: { source: Source; channel: string | null } }) => <span title={s.channel ?? undefined}>{SOURCE_LABEL[s.source]}</span>;
+
 const STATUS: Record<SignalStatus, [string, string]> = {
   PENDING: ['Clear', 'text-up'], NEEDS_APPROVAL: ['Needs approval', 'text-warn'], APPROVED: ['Approved', 'text-up'], REJECTED: ['Rejected', 'text-down'],
   EXECUTED: ['Executed', 'text-up'], CANCELLED: ['Cancelled', 'text-dim'], EXPIRED: ['Expired', 'text-dim'], CLOSED: ['Closed', 'text-dim'],

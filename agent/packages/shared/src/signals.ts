@@ -55,6 +55,8 @@ export interface Signal extends SignalLevels {
   id: string;
   version: number;
   source: Source;
+  /** Name of the channel or chat it came from. */
+  channel: string | null;
   timeframe: string | null;
   confidence: number;
   status: SignalStatus;
@@ -70,6 +72,9 @@ export interface SignalEvent { id: string; type: string; payload: Record<string,
 export interface Message {
   id: string;
   source: Source;
+  channel: string | null;
+  /** An attachment that was not read, such as "photo". */
+  media: string | null;
   text: string;
   occurredAt: string;
   revision: number;
@@ -81,6 +86,7 @@ export interface Approval {
   id: string;
   kind: 'NEW_TRADE' | 'UPDATE';
   source: Source;
+  channel: string | null;
   text: string;
   reasons: Reason[];
   requestedAt: string;

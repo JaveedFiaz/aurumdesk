@@ -14,6 +14,7 @@ import { HttpError } from './errors.js';
 import { authRoutes } from './routes/auth.js';
 import { realtimeRoutes } from './routes/realtime.js';
 import { signalRoutes } from './routes/signals.js';
+import { sourceRoutes } from './routes/sources.js';
 import { systemRoutes } from './routes/system.js';
 import { SettingsService } from './settings.js';
 import { SignalEngine } from './signals/engine.js';
@@ -81,6 +82,7 @@ export async function buildApp({ config, db, bus, executionAvailable = false, lo
   authRoutes(app, auth);
   systemRoutes(app, { db, bus, settings: new SettingsService(db, bus, executionAvailable) });
   signalRoutes(app, { config, db, bus, engine: new SignalEngine(db, bus), wake, aiBaseUrl });
+  sourceRoutes(app, { config, db, bus });
   realtimeRoutes(app, bus, auth);
 
   if (config.WEB_DIR) await app.register(fastifyStatic, { root: config.WEB_DIR });
