@@ -17,6 +17,7 @@ import { signalRoutes } from './routes/signals.js';
 import { sourceRoutes } from './routes/sources.js';
 import { telegramAccountRoutes } from './routes/telegram-account.js';
 import { systemRoutes } from './routes/system.js';
+import { MarketFeed } from './market.js';
 import { SettingsService } from './settings.js';
 import { SignalEngine } from './signals/engine.js';
 import type { OpenAccount } from './telegram/account.js';
@@ -85,7 +86,7 @@ export async function buildApp({ config, db, bus, executionAvailable = false, lo
   });
 
   authRoutes(app, auth);
-  systemRoutes(app, { db, bus, settings: new SettingsService(db, bus, executionAvailable) });
+  systemRoutes(app, { market: new MarketFeed(config.MARKET_DATA_URL), db, bus, settings: new SettingsService(db, bus, executionAvailable) });
   signalRoutes(app, { config, db, bus, engine: new SignalEngine(db, bus), wake, aiBaseUrl });
   sourceRoutes(app, { config, db, bus });
   telegramAccountRoutes(app, { config, db, bus, openAccount });

@@ -5,9 +5,9 @@ const TONE = { INFO: 'text-dim', WARN: 'text-warn', ERROR: 'text-down' } as cons
 
 export function LogList({ logs, details = false }: { logs: LogEntry[]; details?: boolean }) {
   return (
-    <ul className="divide-y divide-line/60">
+    <ul className="@container divide-y divide-line/60">
       {logs.map((l) => (
-        <li key={l.id} className="grid gap-x-4 gap-y-0.5 px-5 py-2.5 sm:grid-cols-[9.5rem_3.5rem_minmax(0,1fr)_auto]">
+        <li key={l.id} className="grid gap-x-4 gap-y-0.5 px-5 py-2.5 @2xl:grid-cols-[9.5rem_3.5rem_minmax(0,1fr)_auto]">
           <time dateTime={l.createdAt} className="text-xs leading-5 text-dim tabular-nums">{time(l.createdAt)}</time>
           <span className={`text-xs leading-5 font-medium ${TONE[l.level]}`}>{l.level}</span>
           <div className="min-w-0">

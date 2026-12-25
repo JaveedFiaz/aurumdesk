@@ -2,6 +2,11 @@ import { z } from 'zod';
 
 const bool = z.enum(['0', '1']).default('0').transform((v) => v === '1');
 
+const address = (value: string) => z.string().default(value).refine((v) => {
+  const u = URL.parse(v);
+  return u?.protocol === 'https:' || (u?.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(u.hostname));
+}, 'must be https, or http on this computer').transform((v) => v.replace(/\/+$/, ''));
+
 const schema = z.object({
   DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, 'must be a postgres:// URL'),
   REDIS_URL: z.string().regex(/^rediss?:\/\//, 'must be a redis:// URL'),
@@ -17,11 +22,10 @@ const schema = z.object({
   ALLOW_NON_LOOPBACK: bool,
   /** Set to 1 when served over HTTPS. */
   COOKIE_SECURE: bool,
+  /** Public market data, no key. Only changed for tests. */
+  MARKET_DATA_URL: address('https://data-api.binance.vision'),
   /** Only changed for tests or a self-hosted Bot API server. It receives the bot token. */
-  TELEGRAM_API_URL: z.string().default('https://api.telegram.org').refine((v) => {
-    const u = URL.parse(v);
-    return u?.protocol === 'https:' || (u?.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(u.hostname));
-  }, 'must be https, or http on this computer').transform((v) => v.replace(/\/+$/, '')),
+  TELEGRAM_API_URL: address('https://api.telegram.org'),
   WEB_DIR: z.string().optional(),
 });
 

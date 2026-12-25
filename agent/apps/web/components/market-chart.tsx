@@ -17,7 +17,7 @@ const TIMES = [['1', '1m'], ['5', '5m'], ['15', '15m'], ['60', '1h'], ['240', '4
 function address(symbol: string, interval: string, line: boolean, average: boolean): string {
   const settings = {
     symbol, interval, style: line ? '3' : '1', theme: 'dark', autosize: true, width: '100%', height: '100%',
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, backgroundColor: '#0a1123', gridColor: 'rgba(120, 150, 220, 0.08)',
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, backgroundColor: '#090f14', gridColor: 'rgba(120, 190, 210, 0.07)',
     hide_top_toolbar: true, hide_side_toolbar: true, allow_symbol_change: false, save_image: false, calendar: false,
     studies: average ? ['STD;EMA'] : [],
   };
@@ -49,7 +49,7 @@ export function MarketChart() {
           <button className="icon-btn" aria-label="Full screen" title="Full screen" onClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); else void box.current?.requestFullscreen?.().catch(() => {}); }}><Expand aria-hidden className="size-5" /></button>
         </div>
       </div>
-      <div className="relative min-h-[21rem] flex-1 bg-[#0a1123] lg:min-h-[30rem]">
+      <div className="relative min-h-[21rem] flex-1 bg-[#090f14] lg:min-h-[27rem]">
         <p className="absolute inset-0 grid place-items-center p-6 text-center text-dim">Loading the chart. If it stays empty, TradingView cannot be reached.</p>
         {/* The key makes a new frame: changing only the part after # would not reload it. */}
         <iframe key={src} src={src} title={`${market.label} price chart from TradingView`} className="absolute inset-0 size-full" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" />

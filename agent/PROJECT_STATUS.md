@@ -15,26 +15,31 @@ Updated 2026-12-25. Current state: **The dashboard has its new design. Phase 4, 
 | 9. Final dashboard | New design built for every page, with live charts. Account figures and real trades follow with Phases 7 and 8 |
 | 10. Reliability and deployment | Started: Docker, Windows scripts, restart recovery |
 
-## Dashboard redesign
+## Dashboard
 
-| Requirement | State |
+Style chosen by the owner from a video of a futuristic animated terminal. Everything that moves shows real data.
+
+| Part | Shows |
 |---|---|
-| One dark design on every page, for desktop, tablet and phone | Done. Checked at 1440, 1100, 820 and 390 pixels |
-| Live candles: gold, silver and euro from OANDA, Bitcoin from Bitstamp, through TradingView's official chart | Done. Needs internet on the PC |
-| Candle length, line or candles, moving average, full screen | Done |
-| Approve or reject a trade from the Overview | Done for complete signals. Corrections and updates open the Approvals page |
-| Positions, Trade history and Performance | Done, from the database. Empty until paper trading exists (Phase 7) |
-| Exness demo status always visible | Done. Shows "Not connected" until Phase 8 |
-| Balance, equity and profit | Empty until an account is connected. No example figures are shown |
-| The running Exness trade drawn on the chart | Not possible in TradingView's free chart, because other programs cannot draw in it. Needs a chart fed with Exness prices (Phase 8) |
+| Agent wheel | Live candles of 8 markets, the 12 checks the agent runs on a signal, and its verdict. Steps through the last 7 signals; can be paused |
+| Market ranking and Price race | The same markets, strongest first, and where each price stands between its low and high |
+| Gold chart | OANDA through TradingView's official chart. Also Bitcoin, silver and euro, candle lengths, line, moving average, full screen |
+| Live candles | Moving candles from public Binance prices, with the agent's signals and recorded paper trades drawn in |
+| Trade approval | Approve or reject complete signals. Corrections and updates open the Approvals page |
+| Verdict, Decision journal, Performance, Positions, Trade history | From the database. Trades stay empty until paper trading exists (Phase 7) |
+| Balance, equity, profit | Empty until an account is connected. No example figures are shown |
 
-The chart is for viewing only. TradingView does not let the agent read its prices, so they are never used for a trade. The browser asks TradingView for the chart, so TradingView sees the PC's internet address and the chosen market, but nothing about signals or the account.
+- Works at 1440, 1100, 820 and 390 pixels. Movement stops when Windows is set to show fewer animations.
+- The gold in the wheel is PAXG, a token backed by gold, because Binance has no gold spot price. It differs a little from OANDA and Exness.
+- Chart prices are for viewing only and are never used for a trade.
+- The PC contacts TradingView and Binance for prices. Neither receives signals or account data.
+- Trades running on Exness will be drawn on the live candles once Exness is connected (Phase 8).
 
 | Check | Result |
 |---|---|
-| API, engine and database tests | 259 passed |
-| Browser test, with the new pages and all sizes, using a stand-in for the chart | 1 passed |
-| The real OANDA gold chart inside the dashboard | Shown |
+| API, engine and database tests | 264 passed |
+| Browser test with every page and size, using stand-ins for prices | 1 passed |
+| Real Binance prices and the real OANDA gold chart in the dashboard | Shown and moving |
 
 ## Phase 4, first part: chart pictures
 

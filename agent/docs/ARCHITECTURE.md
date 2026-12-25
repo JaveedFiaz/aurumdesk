@@ -41,6 +41,11 @@ Browser <--HTTP + WebSocket--> API --> PostgreSQL (source of truth)
 - **PostgreSQL decides, Redis helps.** Controls such as the emergency stop work while Redis is down.
 - **Missing is not zero.** Account figures are empty until an account exists.
 
-## Price chart
+## Prices on the dashboard
 
-The Overview shows TradingView's official chart in a sandboxed frame. `https://www.tradingview-widget.com` is the only outside address the content security policy allows in a frame. The dashboard cannot read prices from it, and the agent must take prices for trading from the broker.
+Two sources, both for viewing only. The agent must take prices for trading from the broker.
+
+- **TradingView's official chart** runs in a sandboxed frame. `https://www.tradingview-widget.com` is the only outside address the content security policy allows. The dashboard cannot read prices from it.
+- **`GET /api/market`** serves candles of 8 markets from Binance's public market data (`MARKET_DATA_URL`, no key). The server asks only while an Overview page is open, once for all of them, and at most every 1.5 seconds.
+
+The wheel and the live candles are drawn on canvas in `apps/web/components/terminal`. The 12 checks are the reason codes of the signal engine; the dashboard decides nothing itself.

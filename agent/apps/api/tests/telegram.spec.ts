@@ -107,6 +107,19 @@ describe('access', () => {
   });
 });
 
+describe('totals on the overview', () => {
+  it('counts what the checks blocked, not tests or the trades the owner rejected', async () => {
+    await ready();
+    await deliver(post(1, 'Gold buy now 4320 TP 4330'), post(2, 'Maybe sell EURUSD now 1.0850 SL 1.0880 TP 1.0800'));
+    await engine.ingest({ source: 'REPLAY', channelId: 'test', externalId: 't', text: 'Gold buy now 4320 TP 4330', occurredAt: new Date() });
+    await engine.drain();
+    const waiting = (await api('GET', '/api/approvals')).body.approvals;
+    expect(waiting).toHaveLength(1);
+    expect((await api('POST', `/api/approvals/${waiting[0].id}/reject`)).status).toBe(200);
+    expect((await api('GET', '/api/overview')).body.signals).toEqual({ total: 2, blocked: 1 });
+  });
+});
+
 describe('messages', () => {
   it('keeps id, time and reply, and applies updates', async () => {
     await ready();

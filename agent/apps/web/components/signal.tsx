@@ -14,7 +14,7 @@ export const Status = ({ status }: { status: SignalStatus }) => <Badge tone={STA
 
 export const Trade = ({ s }: { s: Pick<SignalLevels, 'instrument' | 'direction'> }) => (
   <span className="whitespace-nowrap">
-    <span className={`badge ${s.direction === 'BUY' ? 'bg-[#13763a] text-white' : s.direction === 'SELL' ? 'bg-[#b92536] text-white' : 'bg-warn text-ground'}`}>{s.direction === 'BUY' ? 'Buy' : s.direction === 'SELL' ? 'Sell' : 'Unclear'}</span>{' '}
+    <span className={`badge ${s.direction === 'BUY' ? 'bg-up text-ground' : s.direction === 'SELL' ? 'bg-down text-ground' : 'bg-warn text-ground'}`}>{s.direction === 'BUY' ? 'Buy' : s.direction === 'SELL' ? 'Sell' : 'Unclear'}</span>{' '}
     <span className="font-semibold">{s.instrument ?? 'unknown'}</span>
   </span>
 );

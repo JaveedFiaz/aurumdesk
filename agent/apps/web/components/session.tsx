@@ -17,6 +17,13 @@ interface Agent {
 
 const Ctx = createContext<Agent | null>(null);
 
+/** Runs at once, then at most once a second. Many messages at the same time must not use up the request limit. */
+function calm(fn: () => void) {
+  let last = 0, timer: ReturnType<typeof setTimeout> | undefined;
+  const run = () => { timer = undefined; last = Date.now(); fn(); };
+  return { call: () => { timer ??= setTimeout(run, Math.max(0, last + 1000 - Date.now())); }, cancel: () => clearTimeout(timer) };
+}
+
 /** Loads data, keeps it current while the page is open, and keeps showing the last good copy on errors. */
 export function useLive<T>(path: string, topic: 'signals' | 'sources' = 'signals') {
   const { onEvent, live } = useAgent();
@@ -32,7 +39,11 @@ export function useLive<T>(path: string, topic: 'signals' | 'sources' = 'signals
     }
   }, [path]);
   useEffect(() => { void reload(); }, [reload, live]);
-  useEffect(() => onEvent((e) => { if (e.type === topic) void reload(); }), [onEvent, reload, topic]);
+  useEffect(() => {
+    const again = calm(() => void reload());
+    const off = onEvent((e) => { if (e.type === topic) again.call(); });
+    return () => { off(); again.cancel(); };
+  }, [onEvent, reload, topic]);
   return { ...state, reload };
 }
 
@@ -101,6 +112,7 @@ function Connected({ user, onSignedOut, children }: { user: SessionUser; onSigne
         else setProblem(errorText(e));
       }
     };
+    const again = calm(() => void refresh());
     const connect = () => {
       const host = process.env.NODE_ENV === 'development' ? `${location.hostname}:4000` : location.host;
       socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${host}/api/ws`);
@@ -108,7 +120,7 @@ function Connected({ user, onSignedOut, children }: { user: SessionUser; onSigne
       socket.onmessage = (m) => {
         const event = JSON.parse(m.data) as RealtimeEvent;
         if (event.type === 'settings') applySettings(event.payload);
-        else if (event.type === 'signals' || event.type === 'sources') void refresh();
+        else if (event.type === 'signals' || event.type === 'sources') again.call();
         else if (event.type === 'log') setOverview((o) => (o && !o.recent.some((r) => r.id === event.payload.id) ? { ...o, recent: [event.payload, ...o.recent].slice(0, 12) } : o));
         listeners.current.forEach((fn) => fn(event));
       };
@@ -122,7 +134,7 @@ function Connected({ user, onSignedOut, children }: { user: SessionUser; onSigne
     void refresh();
     connect();
     const poll = setInterval(refresh, 10_000);
-    return () => { stopped = true; clearInterval(poll); clearTimeout(retry); socket?.close(); };
+    return () => { stopped = true; again.cancel(); clearInterval(poll); clearTimeout(retry); socket?.close(); };
   }, [applySettings, onSignedOut]);
 
   const onEvent = useCallback((fn: (e: RealtimeEvent) => void) => {

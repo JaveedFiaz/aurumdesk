@@ -1,4 +1,4 @@
-import { LOG_CATEGORIES, LOG_LEVELS, riskConfigSchema, type Overview, type Position } from '@agent/shared';
+import { LOG_CATEGORIES, LOG_LEVELS, MARKET_INTERVALS, riskConfigSchema, type Overview, type Position } from '@agent/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { listAudit } from '../audit.js';
@@ -6,6 +6,7 @@ import { requireRole } from '../auth.js';
 import type { Bus } from '../bus.js';
 import type { Db } from '../db/index.js';
 import { HttpError } from '../errors.js';
+import type { MarketFeed } from '../market.js';
 import { getSettings, type SettingsService } from '../settings.js';
 import { checkInfrastructure, listIntegrations } from '../status.js';
 
@@ -17,7 +18,7 @@ const logQuery = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(100),
 });
 
-export function systemRoutes(app: FastifyInstance, d: { db: Db; bus: Bus; settings: SettingsService }) {
+export function systemRoutes(app: FastifyInstance, d: { db: Db; bus: Bus; settings: SettingsService; market: MarketFeed }) {
   const viewer = { preHandler: requireRole('VIEWER') };
   const trader = { preHandler: requireRole('TRADER') };
   const owner = { preHandler: requireRole('OWNER') };
@@ -30,7 +31,7 @@ export function systemRoutes(app: FastifyInstance, d: { db: Db; bus: Bus; settin
   });
 
   app.get('/api/overview', viewer, async (): Promise<Overview> => {
-    const [settings, infrastructure, integrations, recent, trades, approvals] = await Promise.all([
+    const [settings, infrastructure, integrations, recent, trades, approvals, signals] = await Promise.all([
       getSettings(d.db),
       checkInfrastructure(d.db, d.bus),
       listIntegrations(d.db),
@@ -43,10 +44,12 @@ export function systemRoutes(app: FastifyInstance, d: { db: Db; bus: Bus; settin
                 count(*) FILTER (WHERE closed_at IS NULL)::int AS "openPositions"
          FROM positions WHERE environment = 'PAPER'`),
       d.db.query<{ n: number }>('SELECT count(*)::int AS n FROM approvals WHERE decision IS NULL'),
+      d.db.query<Overview['signals']>(`SELECT count(*)::int AS total, count(*) FILTER (WHERE status = 'REJECTED' AND NOT status_reasons @> '[{"code":"rejected_by_user"}]')::int AS blocked FROM signals WHERE source <> 'REPLAY'`),
     ]);
     return {
       account: { environment: null, currency: null, balance: null, equity: null, freeMargin: null, dailyPnl: null },
       trades: trades.rows[0]!,
+      signals: signals.rows[0]!,
       openApprovals: approvals.rows[0]!.n,
       settings,
       components: [...infrastructure, ...integrations],
@@ -66,6 +69,8 @@ export function systemRoutes(app: FastifyInstance, d: { db: Db; bus: Bus; settin
        ORDER BY coalesce(p.closed_at, p.opened_at) DESC, p.id LIMIT 500`, [state === 'open']);
     return { positions: rows };
   });
+
+  app.get('/api/market', viewer, (req) => d.market.view(z.object({ interval: z.enum(MARKET_INTERVALS).default('1m') }).parse(req.query).interval));
 
   app.get('/api/logs', viewer, async (req) => ({ logs: await listAudit(d.db, logQuery.parse(req.query)) }));
 

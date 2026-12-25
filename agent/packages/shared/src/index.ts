@@ -106,6 +106,8 @@ export interface Overview {
     dailyPnl: number | null;
   };
   trades: { total: number; winning: number; losing: number; openPositions: number };
+  /** Real signals received. Test messages are not counted. */
+  signals: { total: number; blocked: number };
   openApprovals: number;
   settings: SystemSettings;
   components: ComponentStatus[];
@@ -127,6 +129,22 @@ export interface Position {
   openedAt: string;
   closedAt: string | null;
 }
+
+export const MARKET_INTERVALS = ['1m', '5m', '15m', '1h'] as const;
+export type MarketInterval = (typeof MARKET_INTERVALS)[number];
+/** Open time (ms), open, high, low, close, volume. */
+export type Candle = [number, number, number, number, number, number];
+export interface Market {
+  id: string;
+  name: string;
+  /** The signal instrument this market stands for. */
+  instrument: string;
+  /** False when the price is only close to the instrument's, as with a gold token. */
+  exact: boolean;
+  candles: Candle[];
+}
+/** Public prices for watching. Never used for a trade. */
+export interface MarketView { interval: MarketInterval; markets: Market[] }
 
 export interface SessionUser {
   id: string;

@@ -1,95 +1,108 @@
 'use client';
-import type { Approval, Signal } from '@agent/shared';
-import { Activity, ArrowRight, BriefcaseBusiness, ChartColumn, Check, CircleAlert, Landmark, RadioTower, Server, ShieldCheck, TrendingUp, Wallet, X, Zap, type LucideIcon } from 'lucide-react';
+import type { Approval, MarketInterval, Signal } from '@agent/shared';
+import { ArrowRight, Check, CircleAlert, X } from 'lucide-react';
 import Link from 'next/link';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { LogList } from '../components/log-table';
 import { MarketChart } from '../components/market-chart';
 import { RiskSummary } from '../components/risk-summary';
 import { useAgent, useLive } from '../components/session';
-import { entryText, eventText, Origin, Reasons, Status, Trade } from '../components/signal';
-import { Performance, PositionTable } from '../components/trades';
+import { entryText, eventText, Reasons, Trade } from '../components/signal';
+import { Count } from '../components/terminal/canvas';
+import { useMarkets } from '../components/terminal/data';
+import { Journal, Verdict } from '../components/terminal/decisions';
+import { LiveChart } from '../components/terminal/live-chart';
+import { Markets, Race } from '../components/terminal/markets';
+import { Wheel } from '../components/terminal/wheel';
+import { Performance, PositionTable, usePositions } from '../components/trades';
 import { amount, Badge, NoData, STATE } from '../components/ui';
-import { api, errorText, time } from '../lib/api';
+import { api, errorText } from '../lib/api';
 
 export default function OverviewPage() {
-  const { account: a, trades, components, recent, settings } = useAgent().overview!;
+  const { account: a, trades, components, recent, settings, signals: counts } = useAgent().overview!;
+  const [marketId, setMarketId] = useState('BTC');
+  const [interval, setInterval] = useState<MarketInterval>('1m');
+  const { markets, error } = useMarkets(interval);
+  const { data, error: signalError } = useLive<{ signals: Signal[] }>('/signals?limit=7');
+  const signals = data?.signals ?? null;
+  const open = usePositions('open').data?.positions, closed = usePositions('closed').data?.positions;
+  const market = markets?.find((m) => m.id === marketId) ?? null;
+
+  // The wheel steps through the latest decisions. A new signal, or a click, comes first.
+  const [picked, setPicked] = useState<{ id: string; newest: string } | null>(null);
+  const [playing, setPlaying] = useState(true);
+  const newest = signals?.[0]?.id ?? '';
+  const shown = signals?.find((s) => s.id === picked?.id && picked.newest === newest) ?? signals?.[0] ?? null;
+  useEffect(() => {
+    if (!playing || !signals || signals.length < 2 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const t = setTimeout(() => setPicked({ id: signals[(signals.findIndex((s) => s.id === shown?.id) + 1) % signals.length]!.id, newest }), 6000);
+    return () => clearTimeout(t);
+  }, [playing, signals, shown?.id, newest]);
+
+  const mine = useMemo(() => (signals ?? []).filter((s) => s.direction && s.instrument === market?.instrument), [signals, market?.instrument]);
+  const ours = useMemo(() => [...(open ?? []), ...(closed ?? [])].filter((p) => p.symbol.replace(/[^A-Z].*$/, '') === market?.instrument), [open, closed, market?.instrument]);
   const none = a.environment === null ? 'No account connected' : a.environment === 'PAPER' ? 'Paper account' : 'Exness demo account';
-  const money = (n: number | null, sign = false) => (n === null ? null : amount(n, a.currency, sign));
+  const money = (n: number | null, sign = false) => (n === null ? <NoData /> : <Count value={n} format={(v) => amount(v, a.currency, sign)} />);
   return (
     <>
       <h1 className="sr-only">Overview</h1>
-      <section className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4" aria-label="Account">
-        <Figure icon={Wallet} look="from-[#2466ea] to-[#112f86]" label="Balance" value={money(a.balance)} note={none} />
-        <Figure icon={Landmark} look="from-[#0c7f6d] to-[#07413f]" label="Equity" value={money(a.equity)} note={a.freeMargin === null ? none : `${money(a.freeMargin)} available`} />
-        <Figure icon={TrendingUp} look="from-[#7c3fe0] to-[#3c1b85]" label="Profit today" value={money(a.dailyPnl, true)} note={none} />
-        <Figure icon={BriefcaseBusiness} look="from-[#b85c0a] to-[#5f2b06]" label="Open positions" value={`${trades.openPositions}`} note={`${settings.risk.maxOpenTrades} allowed at once`} />
+      <section className="panel readouts grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6" aria-label="Account">
+        <Readout label="balance" note={none}>{money(a.balance)}</Readout>
+        <Readout label="equity" note={none}>{money(a.equity)}</Readout>
+        <Readout label="profit today" note={none} tone={a.dailyPnl === null ? '' : a.dailyPnl < 0 ? 'text-down' : 'text-up'}>{money(a.dailyPnl, true)}</Readout>
+        <Readout label="open positions" note={`${settings.risk.maxOpenTrades} allowed at once`} tone="text-up"><Count value={trades.openPositions} /></Readout>
+        <Readout label="signals received" note="tests not counted"><Count value={counts.total} /></Readout>
+        <Readout label="blocked by checks" note="tests not counted" tone="text-down"><Count value={counts.blocked} /></Readout>
       </section>
+      <Waiting />
 
-      <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_23rem]">
+      <div className="mt-3 grid gap-3 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+        <section className="panel grid-lines overflow-hidden" aria-label="Agent wheel">
+          <div className="panel-title border-0!"><h2>Agent wheel</h2><span className="ml-auto font-mono text-xs font-normal text-up">{markets ? `${markets.length} markets, live` : error || 'connecting'}</span></div>
+          <div className="px-2 pb-3 sm:px-4"><Wheel markets={markets} signal={shown} onMarket={setMarketId} /></div>
+        </section>
+        <div className="grid content-start gap-3"><Markets markets={markets} selected={marketId} onSelect={setMarketId} error={error} /><Race markets={markets} /></div>
+      </div>
+
+      <div className="mt-3 grid gap-3 xl:grid-cols-2">
         <MarketChart />
-        <div className="grid content-start gap-4 md:grid-cols-2 xl:grid-cols-1"><Waiting /><LiveSignals /></div>
+        <LiveChart market={market} interval={interval} onInterval={setInterval} signals={mine} trades={ours} error={error} />
       </div>
 
-      <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1.05fr)_minmax(0,.95fr)]">
-        <Panel icon={BriefcaseBusiness} title="Open positions" href="/positions/" className="md:col-span-2 xl:col-span-1"><PositionTable state="open" limit={4} /></Panel>
-        <Panel icon={ChartColumn} title="Performance" href="/history/"><Performance trades={trades} /></Panel>
-        <Panel icon={ShieldCheck} title="Risk management" href="/risk/" link="Change"><RiskSummary /></Panel>
+      <div className="mt-3 grid gap-3 lg:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1.1fr)]">
+        <Verdict signal={shown} />
+        <Journal signals={signals} shown={shown} onShow={(id) => { setPicked({ id, newest }); setPlaying(false); }} playing={playing} onPlay={() => setPlaying(!playing)} error={signalError} />
+        <Panel title="Performance" href="/history/" className="lg:col-span-2 xl:col-span-1"><Performance trades={trades} /><div className="border-t border-line"><PositionTable state="open" limit={3} /></div></Panel>
       </div>
 
-      <div className="mt-4 grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-        <Panel icon={Server} title="System status">
-          <ul className="divide-y divide-line/60">
+      <div className="mt-3 grid items-start gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.6fr)]">
+        <Panel title="Risk management" href="/risk/" link="Change"><RiskSummary /></Panel>
+        <Panel title="System status">
+          <ul className="divide-y divide-line">
             {components.map((c) => (
-              <li key={c.id} className="flex items-center justify-between gap-4 px-5 py-2.5">
-                <span className="min-w-0"><span className="block font-medium">{c.label}</span><span className="text-xs text-dim">{c.detail}</span></span>
+              <li key={c.id} className="flex items-center justify-between gap-4 px-4 py-2">
+                <span className="min-w-0"><span className="block font-medium">{c.label}</span><span className="font-mono text-xs text-dim">{c.detail}</span></span>
                 <Badge tone={STATE[c.state][1]}>{STATE[c.state][0]}</Badge>
               </li>
             ))}
           </ul>
         </Panel>
-        <Panel icon={Activity} title="Recent activity" href="/logs/"><LogList logs={recent.slice(0, 7)} /></Panel>
+        <Panel title="Recent activity" href="/logs/" className="md:col-span-2 xl:col-span-1"><LogList logs={recent.slice(0, 7)} /></Panel>
       </div>
     </>
   );
 }
 
-function Figure({ icon: Icon, look, label, value, note }: { icon: LucideIcon; look: string; label: string; value: string | null; note: string }) {
-  return (
-    <div className={`flex items-center gap-4 rounded-2xl border border-white/15 bg-linear-to-br p-4 shadow-lg shadow-black/30 lg:p-5 ${look}`}>
-      <span className="grid size-13 shrink-0 place-items-center rounded-2xl bg-white/15 shadow-[inset_0_1px_0_#ffffff40] max-sm:hidden"><Icon aria-hidden className="size-7" /></span>
-      <div className="min-w-0"><p className="text-white/90">{label}</p><p className="text-xl font-bold tracking-tight tabular-nums sm:text-2xl">{value ?? <NoData />}</p><p className="text-xs text-white/85">{note}</p></div>
-    </div>
-  );
-}
+const Readout = ({ label, note, tone = '', children }: { label: string; note: string; tone?: string; children: ReactNode }) => (
+  <div className="px-5 py-3.5"><p className="font-mono text-xs text-dim">{label}</p><p className={`text-2xl font-bold tabular-nums ${tone}`}>{children}</p><p className="font-mono text-[11px] text-dim">{note}</p></div>
+);
 
-function Panel({ icon: Icon, title, href, link = 'View all', className = '', children }: { icon: LucideIcon; title: string; href?: string; link?: string; className?: string; children: ReactNode }) {
+function Panel({ title, href, link = 'View all', className = '', children }: { title: string; href?: string; link?: string; className?: string; children: ReactNode }) {
   return (
     <section className={`panel min-w-0 overflow-hidden ${className}`} aria-label={title}>
-      <div className="panel-title"><Icon aria-hidden className="size-5 text-sky" /><h2>{title}</h2>
-        {href && <Link href={href} aria-label={`${title}: ${link.toLowerCase()}`} className="ml-auto inline-flex min-h-9 items-center gap-1 text-sm font-medium text-sky hover:text-ink">{link}<ArrowRight aria-hidden className="size-4" /></Link>}
-      </div>
+      <div className="panel-title"><h2>{title}</h2>{href && <Link href={href} aria-label={`${title}: ${link.toLowerCase()}`} className="ml-auto inline-flex min-h-9 items-center gap-1 text-sm font-medium text-sky hover:text-ink">{link}<ArrowRight aria-hidden className="size-4" /></Link>}</div>
       {children}
     </section>
-  );
-}
-
-function LiveSignals() {
-  const { data, error } = useLive<{ signals: Signal[] }>('/signals?limit=3');
-  return (
-    <Panel icon={Zap} title="Latest signals" href="/signals/">
-      {error && <p role="alert" className="px-5 pt-4 text-down">{error}</p>}
-      {data?.signals.length === 0 && <div className="empty"><RadioTower aria-hidden className="mx-auto mb-2 size-7" />No signals yet. <Link href="/sources/" className="text-sky underline">Connect Telegram</Link></div>}
-      <ul className="divide-y divide-line/60">
-        {data?.signals.map((s) => (
-          <li key={s.id} className="px-5 py-3">
-            <div className="flex items-center justify-between gap-3"><Trade s={s} /><Status status={s.status} /></div>
-            <Levels s={s} />
-            <p className="mt-1 text-xs text-dim"><Origin s={s} />, {time(s.signalledAt)}</p>
-          </li>
-        ))}
-      </ul>
-    </Panel>
   );
 }
 
@@ -116,17 +129,16 @@ function Waiting() {
     setBusy(false);
   }
   return (
-    <section className={`overflow-hidden rounded-2xl border ${a ? 'border-warn/50 bg-linear-to-br from-[#5b3208] to-[#24160c] shadow-[0_0_28px_-10px] shadow-warn/60' : 'panel'}`} aria-label="Trade approval">
-      <div className="panel-title border-white/10!"><CircleAlert aria-hidden className={`size-5 ${a ? 'text-warn' : 'text-sky'}`} /><h2>Trade approval</h2>
+    <section className={`mt-3 overflow-hidden rounded-xl border ${a ? 'border-warn/60 bg-linear-to-r from-warn/20 to-warn/5 shadow-[0_0_28px_-8px] shadow-warn/50' : 'panel'}`} aria-label="Trade approval">
+      <div className={`flex items-center gap-2.5 px-5 text-base font-semibold ${a ? 'pt-2' : 'py-2.5'}`}><CircleAlert aria-hidden className={`size-5 ${a ? 'text-warn' : 'text-sky'}`} /><h2>Trade approval</h2>{data && !a && <span className="text-sm font-normal text-dim">Nothing needs your decision.</span>}
         {a && <Link href="/approvals/" aria-label="Open all waiting decisions" className="ml-auto inline-flex min-h-9 items-center text-sm font-medium text-warn hover:text-ink">{data!.approvals.length} waiting</Link>}
       </div>
       {(error || problem) && <p role="alert" className="px-5 pt-4 text-down">{problem || error}</p>}
-      {data && !a && <p className="empty">Nothing needs your decision.</p>}
       {a && (
-        <div className="space-y-3 px-5 py-4">
+        <div className="grid items-center gap-x-8 gap-y-3 px-5 pt-1 pb-4 md:grid-cols-[minmax(14rem,1fr)_minmax(0,1.6fr)_auto]">
           <div>{s ? <Trade s={s} /> : <span className="font-semibold">{eventText(a.update!)}</span>}{s && <Levels s={s} />}</div>
           <Reasons reasons={a.reasons} />
-          <div className="flex gap-2">
+          <div className="flex gap-2 md:min-w-64">
             {simple && user.role !== 'VIEWER' ? (
               <>
                 <button className="btn btn-good flex-1" disabled={busy} onClick={() => decide('approve')}><Check aria-hidden className="size-4" />Approve</button>
@@ -134,7 +146,7 @@ function Waiting() {
               </>
             ) : <Link href="/approvals/" className="btn btn-primary flex-1">Review</Link>}
           </div>
-          {simple && <p className="text-xs text-dim">Approving records your decision. No trade is placed yet.</p>}
+          {simple && <p className="text-xs text-dim md:col-span-3">Approving records your decision. No trade is placed yet.</p>}
         </div>
       )}
     </section>

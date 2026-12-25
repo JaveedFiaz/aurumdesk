@@ -36,7 +36,7 @@ export function Shell({ children }: { children: ReactNode }) {
         {overview?.settings.controls.emergencyStop && (
           <p role="status" className="mx-4 mt-3 rounded-xl border border-down/50 bg-down/15 px-4 py-2.5 font-semibold lg:mx-6">Emergency stop is active. No new trades can open.</p>
         )}
-        <main className="flex-1 p-4 lg:p-6">
+        <main className="flex-1 p-3 lg:p-4">
           {overview ? children : <p className="text-dim" role="status">{problem ?? 'Loading…'}</p>}
         </main>
         {/* The key clears an old error message on the next page. */}
@@ -54,15 +54,15 @@ function Navigation({ onLeave }: { onLeave?: () => void }) {
   return (
     <>
       <div className="flex items-center gap-3 px-5 pt-6 pb-5">
-        <span className="grid size-10 place-items-center rounded-xl bg-linear-to-br from-sky via-blue to-violet shadow-lg shadow-blue/30">
-          <svg aria-hidden viewBox="0 0 24 24" className="size-6 fill-none stroke-white" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 17l5-6 4 3 7-9M15 5h5v5" /></svg>
+        <span className="grid size-10 place-items-center rounded-xl border border-up/50 bg-up/12 shadow-[0_0_22px_-6px] shadow-up">
+          <svg aria-hidden viewBox="0 0 24 24" className="size-6 fill-none stroke-up" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 17l5-6 4 3 7-9M15 5h5v5" /></svg>
         </span>
         <p className="text-lg leading-tight font-bold tracking-tight">AurumDesk<span className="block text-sm font-medium text-dim">Trading agent</span></p>
       </div>
       <nav aria-label="Pages" className="flex flex-1 flex-col gap-1 px-3">
         {PAGES.map(({ href, label, icon: Icon }) => (
           <Link key={href} href={href} onClick={onLeave} aria-current={path === href ? 'page' : undefined}
-            className="flex min-h-11 items-center gap-3 rounded-xl px-3 font-medium text-dim transition-colors hover:bg-white/5 hover:text-ink aria-[current]:bg-linear-to-r aria-[current]:from-[#2f6df0] aria-[current]:to-[#1d49c4] aria-[current]:text-ink aria-[current]:shadow-lg aria-[current]:shadow-blue/25">
+            className="flex min-h-11 items-center gap-3 rounded-md px-3 font-medium text-dim transition-colors hover:bg-white/5 hover:text-ink border-l-2 border-transparent aria-[current]:border-up aria-[current]:bg-up/14 aria-[current]:text-up">
             <Icon aria-hidden className="size-5 shrink-0" /><span className="flex-1">{label}</span>
             {href === '/approvals/' && !!overview?.openApprovals && <span className="badge bg-warn text-ground">{overview.openApprovals}</span>}
           </Link>
@@ -177,7 +177,7 @@ function Controls() {
 function Toggle({ label, on, disabled, onChange }: { label: string; on?: boolean; disabled: boolean; onChange: (v: boolean) => void }) {
   return (
     <button role="switch" aria-checked={!!on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)} className="flex min-h-11 items-center gap-2.5 text-left leading-tight font-medium disabled:opacity-60 max-sm:gap-2 max-sm:text-xs">
-      <span className={`h-7 w-12 shrink-0 rounded-full p-0.5 transition-colors duration-200 ${on ? 'bg-[#1fa35a]' : 'bg-[#4a5678]'}`}>
+      <span className={`h-7 w-12 shrink-0 rounded-full p-0.5 transition-colors duration-200 ${on ? 'bg-[#1597ad]' : 'bg-[#3b4c57]'}`}>
         <span className={`block size-6 rounded-full bg-white shadow transition-transform duration-200 ease-soft ${on ? 'translate-x-5' : ''}`} />
       </span>
       {label}

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { Redis } from 'ioredis';
 import pg from 'pg';
 import { TOKEN } from './fake-telegram.mjs';
 
@@ -39,6 +40,18 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   await expect.poll(() => page.evaluate(() => document.fullscreenElement?.getAttribute('aria-label'))).toBe('Market chart');
   await chart.getByRole('button', { name: 'Full screen' }).click();
   await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBeNull();
+
+  // The terminal: live prices, the wheel and the moving candles.
+  const ranking = page.getByRole('region', { name: 'Markets' }), candles = page.getByRole('region', { name: 'Live candles' });
+  await expect(ranking.getByRole('button')).toHaveCount(8);
+  await expect(page.getByRole('img', { name: 'Agent wheel. No signal yet.' })).toBeVisible();
+  await expect(candles.getByRole('heading', { name: 'Bitcoin' })).toBeVisible();
+  await ranking.getByRole('button', { name: 'Gold token' }).click();
+  await candles.getByRole('button', { name: '15m' }).click();
+  await expect(candles.getByRole('img', { name: /^Gold token candles, 15m\. Price [\d.,]+\.$/ })).toBeVisible();
+  const look = () => candles.locator('canvas').evaluate((c: HTMLCanvasElement) => c.toDataURL());
+  const before = await look();
+  await expect.poll(look).not.toBe(before);
   await page.getByRole('link', { name: 'Positions', exact: true }).click();
   await expect(page.getByText('No open positions.')).toBeVisible();
   await page.getByRole('link', { name: 'Trade history' }).click();
@@ -175,8 +188,15 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   const waiting = page.getByRole('region', { name: 'Trade approval' });
   await expect(waiting.getByText('2 waiting')).toBeVisible();
   if (process.env.SHOTS) { await page.waitForTimeout(9000); await page.screenshot({ path: `${process.env.SHOTS}/overview-full.png`, fullPage: true }); await page.screenshot({ path: `${process.env.SHOTS}/overview-top.png` }); }
+  const journal = page.getByRole('region', { name: 'Decision journal' });
+  await expect(page.getByRole('region', { name: 'Verdict' }).getByText('YOU DECIDE')).toBeVisible();
+  await journal.getByRole('button', { name: /Sell XAGUSD/ }).click();
+  await expect(page.getByRole('region', { name: 'Verdict' }).getByText('12 of 12 passed')).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Agent wheel. XAGUSD: sell, 12 of 12 checks passed.' })).toBeVisible();
+  await expect(journal.getByRole('button', { name: 'Play' })).toBeVisible();
   await waiting.getByRole('button', { name: 'Reject' }).click();
   await expect(waiting.getByText('1 waiting')).toBeVisible();
+  await expect(journal.getByRole('button', { name: /REJECTED.*You rejected this signal/ })).toBeVisible();
   await waiting.getByRole('button', { name: 'Approve' }).click();
   await expect(waiting.getByText('Nothing needs your decision.')).toBeVisible();
 
@@ -216,6 +236,18 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   await expect(small.getByRole('heading', { name: 'Positions', level: 1 })).toBeVisible();
   await expect(small.getByRole('dialog', { name: 'Menu' })).toBeHidden();
   await small.close();
+
+  // A flood of events, as after a long outage, does not flood the agent with requests.
+  let asked = 0;
+  const count = (r: { url(): string }) => { if (r.url().includes('/api/')) asked++; };
+  page.on('request', count);
+  const redis = new Redis(process.env.TEST_REDIS_URL ?? 'redis://127.0.0.1:56379');
+  for (let i = 0; i < 300; i++) { await redis.publish('agent:events', JSON.stringify({ from: 'test', event: { type: 'signals' } })); await new Promise((r) => setTimeout(r, 5)); }
+  redis.disconnect();
+  await page.waitForTimeout(1200);
+  page.off('request', count);
+  expect(asked).toBeGreaterThan(3);
+  expect(asked).toBeLessThan(40);
 
   // The AI reader cannot be turned on without a key.
   await page.getByRole('link', { name: 'Settings' }).click();
