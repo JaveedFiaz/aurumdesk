@@ -9,7 +9,7 @@ export async function api<T>(method: 'GET' | 'POST' | 'PUT', path: string, body?
   try {
     res = await fetch(`/api${path}`, {
       method,
-      ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+      ...(body === undefined ? {} : body instanceof Blob ? { headers: { 'content-type': body.type }, body } : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
       signal: AbortSignal.timeout(15_000),
     });
   } catch {

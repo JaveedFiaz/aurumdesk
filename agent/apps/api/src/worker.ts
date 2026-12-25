@@ -7,6 +7,7 @@ import { migrateWhenReady, onShutdown } from './runtime.js';
 import { getAiOptions, setAiStatus } from './signals/ai-settings.js';
 import { SignalEngine } from './signals/engine.js';
 import { HEARTBEAT_KEY } from './status.js';
+import { telegramPictures } from './telegram/pictures.js';
 import { TelegramReader } from './telegram/reader.js';
 
 const config = loadConfig();
@@ -23,7 +24,7 @@ const worker = new Worker('system', async (job) => {
 }, { connection });
 
 const engine = new SignalEngine(db, bus, () => getAiOptions(db, config),
-  (error) => setAiStatus(db, error ? 'DISCONNECTED' : 'CONNECTED', error ?? 'Answered the last request'));
+  (error) => setAiStatus(db, error ? 'DISCONNECTED' : 'CONNECTED', error ?? 'Answered the last request'), telegramPictures(db, config));
 const signalQueue = new Queue('signals', { connection, defaultJobOptions: { removeOnComplete: true, removeOnFail: 50 } });
 // One at a time: "move the stop" must never be handled before the signal it refers to.
 const signalWorker = new Worker('signals', () => engine.drain(), { connection, concurrency: 1 });
@@ -48,6 +49,7 @@ console.log('Background worker started');
 onShutdown(async () => {
   await telegram.stop();
   await signalWorker.close();
+  await engine.close();
   await signalQueue.close();
   await worker.close();
   await queue.close();

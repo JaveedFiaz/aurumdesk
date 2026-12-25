@@ -2,7 +2,7 @@
 import type { Approval, Signal, SignalEdit } from '@agent/shared';
 import { useState } from 'react';
 import { useAgent, useLive } from '../../components/session';
-import { entryText, eventText, Quote, Reasons, SOURCE_LABEL, Trade } from '../../components/signal';
+import { entryText, eventText, Picture, Quote, Reasons, SOURCE_LABEL, Trade } from '../../components/signal';
 import { api, errorText, time } from '../../lib/api';
 
 export default function ApprovalsPage() {
@@ -74,7 +74,7 @@ function Card({ a, reload }: { a: Approval; reload: () => Promise<void> }) {
         <p className="text-dim">{SOURCE_LABEL[a.source]}{a.channel && ` (${a.channel})`}, {time(s?.signalledAt ?? a.requestedAt)}{s?.expiresAt && `, valid until ${time(s.expiresAt)}`}</p>
       </div>
       <div className="mt-3 grid gap-5 lg:grid-cols-2">
-        <div><h3 className="mb-1 text-dim">Original message</h3><Quote text={a.text} /></div>
+        <div><h3 className="mb-1 text-dim">Original message</h3><div className="space-y-3"><Quote text={a.text} />{a.pictureOf && <Picture of={a.pictureOf} />}</div></div>
         <div><h3 className="mb-1 text-dim">What needs your decision</h3><Reasons reasons={a.reasons} /></div>
       </div>
       {s && !form && (

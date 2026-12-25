@@ -35,6 +35,29 @@ export type ExtractedEvent = z.infer<typeof extractedEventSchema>;
 
 export const extractionSchema = z.object({ events: z.array(extractedEventSchema).min(1).max(10) }).strict();
 
+/** A long or short box drawn on a chart. */
+export interface ChartPlan {
+  direction: 'BUY' | 'SELL';
+  entry: number;
+  stop: number;
+  target: number;
+  /** Prices without a printed label. They were measured from the drawing, so they are approximate. */
+  measured: ('entry' | 'stop' | 'target')[];
+  /** Lines drawn across the profit side, often a first target. Always measured. */
+  lines: number[];
+}
+export interface ChartReading {
+  instrument: string | null;
+  timeframe: string | null;
+  /** The market price when the picture was made. */
+  price: number | null;
+  /** Everything written on the chart. */
+  text: string[];
+  plans: ChartPlan[];
+  /** Why no trade could be read, or null. */
+  problem: string | null;
+}
+
 /**
  * REJECT: cannot be traded. FIX: cannot be approved until corrected.
  * CONFIRM: a person may accept it as it is. NOTE: information only.
@@ -64,6 +87,8 @@ export interface Signal extends SignalLevels {
   signalledAt: string;
   expiresAt: string | null;
   text: string;
+  /** The message whose picture this was read from, if any. */
+  pictureOf: string | null;
   extractor: string;
 }
 
@@ -73,8 +98,10 @@ export interface Message {
   id: string;
   source: Source;
   channel: string | null;
-  /** An attachment that was not read, such as "photo". */
+  /** Kind of attachment, such as "photo". */
   media: string | null;
+  picture: boolean;
+  chart: ChartReading | null;
   text: string;
   occurredAt: string;
   revision: number;
@@ -88,6 +115,7 @@ export interface Approval {
   source: Source;
   channel: string | null;
   text: string;
+  pictureOf: string | null;
   reasons: Reason[];
   requestedAt: string;
   /** NEW_TRADE: the signal to approve. */

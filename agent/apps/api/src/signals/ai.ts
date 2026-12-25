@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { extractionSchema, type AiModel, type ExtractedEvent } from '@agent/shared';
+import type { PictureType } from '../chart/read.js';
 import { resolveInstrument } from './instruments.js';
 import { normalize, numbersIn } from './normalize.js';
 
@@ -24,21 +25,43 @@ Rules:
 - ambiguities: one short plain English sentence for each thing a careful person would need to confirm, including conditional or hesitant wording, contradictions and corrections. Empty when nothing is unclear.
 - extraction_confidence: how sure you are that this reading is right, from 0 to 1. It is not a view on the trade.`;
 
+const PICTURE_SYSTEM = `${SYSTEM}
+
+This time the message is a picture, usually a trading chart, sometimes with text sent along with it.
+- A long or short position drawing (a green and a red box that touch) is a NEW_TRADE. The line where they meet is the entry, the far side of the red box is the stop loss and the far side of the green box is the take profit. Read each price from the label printed on the price scale at that height. If there is no label there, use null and add an ambiguity.
+- Report every drawn position as its own NEW_TRADE, also when the chart shows a long and a short.
+- Conditions such as "wait for retest" are ambiguities. Quote them.
+- Old candles, support zones and indicators alone are COMMENTARY.`;
+
 /** Why a reading by the AI could not be used. The message is safe to show and log. */
 export class AiError extends Error {}
 
 export interface AiOptions { apiKey: string; model: AiModel; baseURL?: string }
 
-export async function extractWithAi(text: string, { apiKey, model, baseURL }: AiOptions): Promise<ExtractedEvent[]> {
+export async function extractWithAi(text: string, options: AiOptions): Promise<ExtractedEvent[]> {
+  const events = await ask(SYSTEM, [{ type: 'text', text: `<message>\n${text}\n</message>` }], options);
+  return events.map((e) => checkAgainstText(e, text));
+}
+
+/** Reads a chart picture. The caller compares the answer with what was read on this computer. */
+export async function readPictureWithAi(picture: { bytes: Buffer; type: PictureType }, caption: string, options: AiOptions): Promise<ExtractedEvent[]> {
+  const events = await ask(PICTURE_SYSTEM, [
+    { type: 'image', source: { type: 'base64', media_type: picture.type, data: picture.bytes.toString('base64') } },
+    { type: 'text', text: `<message>\n${caption}\n</message>` },
+  ], options);
+  return events.map((e) => resolved(e, ''));
+}
+
+async function ask(system: string, content: Anthropic.Beta.BetaContentBlockParam[], { apiKey, model, baseURL }: AiOptions): Promise<ExtractedEvent[]> {
   // authToken null: only the key saved in Settings is ever used, not credentials found on the computer.
-  const client = new Anthropic({ apiKey, authToken: null, baseURL: baseURL ?? 'https://api.anthropic.com', timeout: 30_000, maxRetries: 1 });
+  const client = new Anthropic({ apiKey, authToken: null, baseURL: baseURL ?? 'https://api.anthropic.com', timeout: 60_000, maxRetries: 1 });
   let events: ExtractedEvent[];
   try {
     const response = await client.beta.messages.parse({
       model,
       max_tokens: 16_000,
-      system: SYSTEM,
-      messages: [{ role: 'user', content: `<message>\n${text}\n</message>` }],
+      system,
+      messages: [{ role: 'user', content }],
       output_config: { effort: 'medium', format: betaZodOutputFormat(extractionSchema) },
       // If a safety check declines the request, the API retries it on another model. Haiku has no such option.
       ...(model === 'claude-haiku-5-5' ? {} : { betas: ['server-side-fallback-2026-07-01' as const], fallbacks: 'default' as const }),
@@ -54,7 +77,7 @@ export async function extractWithAi(text: string, { apiKey, model, baseURL }: Ai
     if (e instanceof Anthropic.APIError) throw new AiError(`The AI service returned an error (${e.status ?? 'no status'}).`);
     throw new AiError('The AI answer did not have the required form.');
   }
-  return events.map((e) => checkAgainstText(e, text));
+  return events;
 }
 
 /** The model may only report what is written: every price must appear in the message. */
@@ -62,6 +85,10 @@ function checkAgainstText(e: ExtractedEvent, text: string): ExtractedEvent {
   const written = numbersIn(text);
   const invented = [e.entry?.min, e.entry?.max, e.stop_loss, ...e.take_profit].filter((p) => p != null && !written.has(p));
   if (invented.length) throw new AiError(`The AI answer contained prices that are not in the message (${invented.join(', ')}).`);
+  return resolved(e, text);
+}
+
+function resolved(e: ExtractedEvent, text: string): ExtractedEvent {
   if (e.instrument === null) return e;
   const symbol = resolveInstrument(e.instrument) ?? (normalize(text).includes(e.instrument.toLowerCase()) ? e.instrument.toUpperCase() : null);
   return symbol ? { ...e, instrument: symbol } : { ...e, instrument: null, ambiguities: [...e.ambiguities, `The instrument "${e.instrument}" is not recognised.`] };

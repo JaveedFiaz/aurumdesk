@@ -3,7 +3,7 @@
 A trading agent for this PC. It will read signals from Telegram, YouTube and WhatsApp, check them
 against fixed risk rules, and trade them on a **paper or Exness demo account only**.
 
-**Today (Phase 3):** it reads signals from Telegram, checks them, matches updates to earlier signals
+**Today (Phase 4, first part):** it reads messages and chart pictures from Telegram, checks them, matches updates to earlier signals
 and asks you about anything unclear. It does not trade yet. To connect Telegram, see [docs/TELEGRAM.md](docs/TELEGRAM.md). See [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 This folder is independent of the Pulse Scalper app in the rest of the repository.

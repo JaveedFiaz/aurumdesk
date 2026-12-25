@@ -27,4 +27,11 @@ If a message was edited, forward it again. The agent treats it as the same messa
 The channel or chat appears in **Signal sources**. Press **Allow**, but only for ones you recognise: anyone can find a
 bot and write to it. Messages sent before that are not kept.
 
+## Charts
+
+Send the original picture instead of a screenshot when you can; prices are then larger. For a chart that only exists in
+WhatsApp, share it to your bot in Telegram. The time then counts from when you send it.
+
+## Check it
+
 Send a test, then look at **Signal feed > All messages**.

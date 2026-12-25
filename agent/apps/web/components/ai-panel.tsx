@@ -29,7 +29,7 @@ export function AiPanel() {
     <section className="panel mt-4 max-w-3xl">
       <h2 className="panel-title">AI reader <span className="font-normal text-dim">{saved ? (saved.enabled ? 'On' : 'Off') : ''}</span></h2>
       <form className="space-y-4 p-4" onSubmit={(e) => { e.preventDefault(); void save(true, key || undefined, 'The key works. The AI reader is on.'); }}>
-        <p className="max-w-prose text-dim">Built-in rules read ordinary signals. The AI reads only what the rules cannot, such as other languages. Those messages are then sent to Anthropic, which charges your API account for each one. The AI never places orders.</p>
+        <p className="max-w-prose text-dim">Built-in rules read ordinary signals. The AI reads only what the rules cannot, such as other languages or a chart whose prices were not all found. Those messages and pictures are then sent to Anthropic, which charges your API account for each one. The AI never places orders.</p>
         <fieldset disabled={user.role !== 'OWNER' || busy || !saved} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <label>API key

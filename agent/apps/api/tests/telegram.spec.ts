@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startFakeTelegram, TOKEN } from '../../../e2e/fake-telegram.mjs';
 import { SignalEngine } from '../src/signals/engine.js';
@@ -5,6 +6,7 @@ import { listMessages, listSignals, signalHistory } from '../src/signals/store.j
 import { loadConfig } from '../src/config.js';
 import { listIntegrations } from '../src/status.js';
 import { contentOf, richText, type TelegramMessage } from '../src/telegram/message.js';
+import { telegramPictures } from '../src/telegram/pictures.js';
 import { TelegramReader } from '../src/telegram/reader.js';
 import { client, ownerClient, startApp, testConfig } from './helpers.js';
 
@@ -22,13 +24,13 @@ let engine: SignalEngine;
 beforeAll(async () => { tg = await startFakeTelegram(); });
 afterAll(() => tg.close());
 beforeEach(async () => {
-  Object.assign(tg.state, { updates: [], webhook: '', members: {}, fail: 0, calls: [] });
+  Object.assign(tg.state, { updates: [], webhook: '', members: {}, fail: 0, calls: [], files: {} });
   const config = { TELEGRAM_API_URL: tg.url };
   ctx = await startApp({ env: config });
   ({ api } = await ownerClient(ctx.app));
-  engine = new SignalEngine(ctx.db, ctx.bus);
+  engine = new SignalEngine(ctx.db, ctx.bus, undefined, undefined, telegramPictures(ctx.db, testConfig(config)));
   reader = new TelegramReader({ db: ctx.db, bus: ctx.bus, config: testConfig(config), engine, onStored: () => {} });
-  return () => ctx.close();
+  return async () => { await engine.close(); await ctx.close(); };
 });
 
 const cycle = () => reader.cycle(new AbortController().signal, 0);
@@ -162,7 +164,47 @@ describe('messages', () => {
     expect(await signals()).toMatchObject([{ status: 'PENDING', reasons: [{ level: 'NOTE', code: 'media_not_read' }] }]);
     expect((await messages()).map((m) => m.media)).toEqual(['voice message', 'photo']);
     expect(await logs('MEDIA_NOT_READ')).toHaveLength(1);
+    expect(await logs('PICTURE_FAILED')).toHaveLength(1);
     expect((await ctx.db.query("SELECT kind, raw->'media'->>'fileId' f FROM source_events ORDER BY seq")).rows).toEqual([{ kind: 'IMAGE', f: 'big' }, { kind: 'VOICE', f: 'v' }]);
+  });
+
+  it('turns a chart into plans that wait for approval, and keeps the picture', { timeout: 60_000 }, async () => {
+    await ready();
+    const bytes = readFileSync(new URL('fixtures/btc-two-plans.jpg', import.meta.url));
+    tg.state.files.chart = bytes;
+    const picture = { photo: [{ file_id: 'chart', file_unique_id: 'c1' }] };
+    const message = { message_id: 20, date: now(), chat: VIP, ...picture };
+    await deliver({ channel_post: message });
+    const found = await signals();
+    expect(found).toHaveLength(2);
+    for (const s of found) {
+      expect(s).toMatchObject({ status: 'NEEDS_APPROVAL', instrument: 'BTCUSD', timeframe: 'M15', extractor: 'rules + chart reader' });
+      expect(s.reasons.every((r) => r.code === 'ambiguous')).toBe(true); // The two sides of one plan are not a conflict.
+    }
+    expect(found.find((s) => s.direction === 'BUY')).toMatchObject({ entryType: 'STOP', entryMin: 60631.2, stopLoss: 60552.4, takeProfit: [61310.6] });
+    const stored = await api('GET', '/api/approvals');
+    expect(stored.body.approvals).toHaveLength(2);
+    const res = await ctx.app.inject({ url: `/api/messages/${stored.body.approvals[0].pictureOf}/picture`, headers: { host: 'localhost:4000' } });
+    expect(res.statusCode).toBe(401);
+    expect((await ctx.db.query('SELECT bytes FROM media_assets')).rows[0].bytes.equals(bytes)).toBe(true);
+    expect(JSON.stringify((await ctx.db.query('SELECT * FROM audit_logs')).rows)).not.toContain(TOKEN.split(':')[1]);
+
+    // A new caption for the same chart changes nothing.
+    await deliver({ edited_channel_post: { ...message, edit_date: now(), caption: 'Good luck everyone' } });
+    expect((await signals()).map((s) => [s.version, s.status])).toEqual([[1, 'NEEDS_APPROVAL'], [1, 'NEEDS_APPROVAL']]);
+  });
+
+  it('waits a moment for a picture that cannot be downloaded, then uses the caption', async () => {
+    await ready();
+    tg.state.push({ channel_post: { message_id: 21, date: now(), chat: VIP, caption: BUY, photo: [{ file_id: 'x', file_unique_id: 'x' }] } });
+    await cycle();
+    tg.state.fail = 500;
+    await engine.drain();
+    await engine.drain();
+    expect(await signals()).toEqual([]);
+    await engine.drain();
+    expect(await signals()).toMatchObject([{ status: 'PENDING', reasons: [{ code: 'media_not_read' }] }]);
+    expect(await logs('PICTURE_FAILED')).toEqual(['A picture could not be loaded. Telegram has a temporary problem.']);
   });
 
   it('expires signals that arrive after the PC was off', async () => {

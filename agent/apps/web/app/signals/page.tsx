@@ -2,7 +2,7 @@
 import { SIGNAL_STATUSES, SOURCES, type Message, type Signal, type SignalEvent, type SignalLevels, type SignalStatus } from '@agent/shared';
 import { Fragment, useState, type FormEvent } from 'react';
 import { useAgent, useLive } from '../../components/session';
-import { entryText, eventText, Origin, Quote, Reasons, SOURCE_LABEL, Status, statusLabel, Trade } from '../../components/signal';
+import { entryText, eventText, Origin, Picture, Quote, Reasons, SOURCE_LABEL, Status, statusLabel, Trade } from '../../components/signal';
 import { api, errorText, time } from '../../lib/api';
 
 export default function SignalsPage() {
@@ -26,6 +26,7 @@ export default function SignalsPage() {
 
 function TestMessage() {
   const [text, setText] = useState('');
+  const [picture, setPicture] = useState<File | null>(null);
   const [id, setId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const { data } = useLive<{ messages: Message[] }>('/messages');
@@ -35,15 +36,16 @@ function TestMessage() {
     e.preventDefault();
     setError('');
     try {
-      setId((await api<{ id: string }>('POST', '/messages/test', { text })).id);
+      setId((await (picture ? api<{ id: string }>('POST', `/messages/test-picture?${new URLSearchParams({ text })}`, picture) : api<{ id: string }>('POST', '/messages/test', { text }))).id);
     } catch (x) { setError(errorText(x)); }
   }
   return (
     <form onSubmit={submit} className="panel mt-4 p-4">
       <label htmlFor="test-message" className="font-semibold">Test a message</label>
-      <p className="text-dim">Paste a signal to see how it is read. Tests are marked and never mixed with real signals.</p>
-      <textarea id="test-message" className="field mt-3 max-w-3xl py-2" rows={3} maxLength={4096} required value={text} onChange={(e) => setText(e.target.value)} placeholder="Gold buy now 4320 SL 4315 TP 4330" />
+      <p className="text-dim">Paste a signal or choose a chart picture to see how it is read. Tests are marked and never mixed with real signals.</p>
+      <textarea id="test-message" className="field mt-3 max-w-3xl py-2" rows={3} maxLength={4096} required={!picture} value={text} onChange={(e) => setText(e.target.value)} placeholder="Gold buy now 4320 SL 4315 TP 4330" />
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <label>Chart picture<input type="file" accept="image/jpeg,image/png,image/webp" className="mt-1 block text-dim file:mr-3 file:min-h-9 file:cursor-pointer file:rounded file:border file:border-solid file:border-line file:bg-raised file:px-3 file:text-ink" onChange={(e) => setPicture(e.target.files?.[0] ?? null)} /></label>
         <button className="btn">Read message</button>
         {error && <p role="alert" className="text-down">{error}</p>}
         {!error && id && <p role="status">{sent?.events ? <Reading m={sent} /> : 'Reading…'}</p>}
@@ -55,7 +57,8 @@ function TestMessage() {
 function Reading({ m }: { m: Message }) {
   if (!m.events) return <span className="text-dim">Waiting to be read</span>;
   if (!m.events.length) return <span className="text-down">Could not be processed. See the system logs.</span>;
-  if (m.media && !m.text.trim()) return <span className="text-warn">{`A ${m.media}, which the agent cannot read yet`}</span>;
+  if (m.media && !m.chart && !m.text.trim()) return <span className="text-warn">{`A ${m.media}, which was not read`}</span>;
+  if (m.chart?.problem && m.events.every((e) => e.event_type === 'COMMENTARY')) return <span className="text-dim">No trade read. {m.chart.problem}</span>;
   return <>{m.events.map((e, i) => <span key={i} className={`block ${e.event_type === 'COMMENTARY' ? 'text-dim' : e.event_type === 'UNKNOWN' ? 'text-warn' : ''}`}>{eventText(e)}</span>)}</>;
 }
 
@@ -69,8 +72,8 @@ function Messages() {
         {data?.messages.map((m) => (
           <li key={m.id} className="grid gap-x-6 gap-y-2 px-4 py-3 lg:grid-cols-[9rem_1fr_1fr]">
             <p className="text-dim"><span className="block tabular-nums">{time(m.occurredAt)}</span>{m.channel ? `${SOURCE_LABEL[m.source]}, ${m.channel}` : SOURCE_LABEL[m.source]}{m.revision > 0 && ', edited'}</p>
-            <p className="break-words whitespace-pre-wrap">{m.text}</p>
-            <div><Reading m={m} />{m.media && m.text.trim() && <span className="block text-dim">The attached {m.media} was not read</span>}{m.extractor && m.extractor !== 'rules' && <span className="text-dim">Read by {m.extractor}</span>}</div>
+            <div className="space-y-2"><p className="break-words whitespace-pre-wrap">{m.text}</p>{m.picture && <Picture of={m.id} small />}</div>
+            <div><Reading m={m} />{m.media && !m.chart && m.text.trim() && <span className="block text-dim">The attached {m.media} was not read</span>}{m.extractor && m.extractor !== 'rules' && <span className="text-dim">Read by {m.extractor}</span>}</div>
           </li>
         ))}
       </ul>
@@ -143,6 +146,7 @@ function Detail({ s }: { s: Signal }) {
     <div className="grid gap-6 lg:grid-cols-2">
       <div className="space-y-3">
         <Quote text={s.text} />
+        {s.pictureOf && <Picture of={s.pictureOf} />}
         {s.reasons.length > 0 && <Reasons reasons={s.reasons} />}
         <p className="text-dim">{s.channel && `From ${s.channel}. `}Read by {s.extractor}.{s.timeframe && ` Timeframe ${s.timeframe}.`}{s.expiresAt && ` Valid until ${time(s.expiresAt)}.`}{['PENDING', 'APPROVED'].includes(s.status) && ' Not executed: paper trading arrives in Phase 7.'}</p>
       </div>

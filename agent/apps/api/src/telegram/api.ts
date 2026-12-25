@@ -1,6 +1,8 @@
 /** `kind` decides what happens next: AUTH and CONFLICT need the owner, the others are retried. */
 export class TelegramError extends Error {
   constructor(readonly kind: 'AUTH' | 'CONFLICT' | 'LIMIT' | 'NETWORK' | 'OTHER', message: string, readonly retryAfterMs?: number) { super(message); }
+  /** Worth trying again soon. */
+  get temporary(): boolean { return this.kind === 'NETWORK' || this.kind === 'LIMIT'; }
 }
 
 export interface Bot { id: number; username: string }
@@ -12,6 +14,28 @@ export class TelegramApi {
   getMe(): Promise<Bot> { return this.call('getMe'); }
   getWebhookInfo(): Promise<{ url: string }> { return this.call('getWebhookInfo'); }
   getChatMember(chatId: string, userId: number): Promise<{ status: string }> { return this.call('getChatMember', { chat_id: chatId, user_id: userId }); }
+
+  /** Downloads a file the bot received. */
+  async download(fileId: string, maxBytes: number): Promise<Buffer> {
+    const file = await this.call<{ file_path?: string; file_size?: number }>('getFile', { file_id: fileId });
+    if (!file.file_path || (file.file_size ?? 0) > maxBytes) throw new TelegramError('OTHER', 'The file is too large.');
+    try {
+      const res = await fetch(`${this.baseUrl}/file/bot${this.token}/${file.file_path}`, { redirect: 'error', signal: AbortSignal.timeout(30_000) });
+      if (!res.ok || !res.body) throw new Error();
+      const parts: Uint8Array[] = [];
+      let size = 0;
+      for await (const part of res.body as unknown as AsyncIterable<Uint8Array>) {
+        size += part.length;
+        if (size > maxBytes) break;
+        parts.push(part);
+      }
+      if (size > maxBytes) throw new TelegramError('OTHER', 'The file is too large.');
+      return Buffer.concat(parts);
+    } catch (e) {
+      // Raw errors can contain the address, and the address contains the token.
+      throw e instanceof TelegramError ? e : new TelegramError('NETWORK', 'The picture could not be downloaded from Telegram.');
+    }
+  }
 
   /** Waits up to `seconds` for something new. Sending `offset` tells Telegram that everything before it was stored. */
   getUpdates(offset: number | null, seconds: number, signal: AbortSignal): Promise<unknown[]> {

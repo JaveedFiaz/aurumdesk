@@ -53,7 +53,7 @@ function finish(e: ExtractedEvent): ExtractedEvent {
   return e;
 }
 
-function timeframeOf(text: string): string | null {
+export function timeframeOf(text: string): string | null {
   const m = [...text.matchAll(TIMEFRAME)][0];
   if (!m) return null;
   const minutes = m[1] ?? m[3];

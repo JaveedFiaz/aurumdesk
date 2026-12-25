@@ -1,9 +1,11 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { readFileSync } from 'node:fs';
 import type { ExtractedEvent } from '@agent/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { TextReader } from '../src/chart/ocr.js';
 import type { AiOptions } from '../src/signals/ai.js';
-import { extract } from '../src/signals/extract.js';
+import { extract, extractPicture } from '../src/signals/extract.js';
 import { ownerClient, startApp } from './helpers.js';
 
 /** Stands in for the AI service. It checks our side of the exchange, not how well a real model reads. */
@@ -51,7 +53,7 @@ describe('AI reader', () => {
     expect(r).toMatchObject({ extractor: 'rules + claude-opus-5-6', events: [{ instrument: 'XAUUSD', direction: 'BUY', stop_loss: 4315, ambiguities: [] }] });
     expect(requests[0]!.headers.authorization).toBe(`Bearer ${ai.apiKey}`);
     expect(requests[0]!.body).toMatchObject({ model: 'claude-opus-5-6', output_config: { effort: 'medium', format: { type: 'json_schema' } }, fallbacks: 'default' });
-    expect(requests[0]!.body.messages[0].content).toContain(HINDI);
+    expect(requests[0]!.body.messages[0].content[0].text).toContain(HINDI);
   });
 
   it('refuses prices that are not in the message', async () => {
@@ -123,6 +125,52 @@ describe('signal API', () => {
       expect((await api('POST', `/api/approvals/${a.id}/approve`, { version: a.signal.version })).status).toBe(200);
       expect((await api('POST', `/api/approvals/${a.id}/reject`)).status).toBe(409);
       expect((await api('GET', `/api/signals/${a.signal.id}/history`)).body.events).toHaveLength(2);
+    } finally { await ctx.close(); }
+  });
+});
+
+describe('AI and chart pictures', { timeout: 60_000 }, () => {
+  const reader = new TextReader();
+  afterAll(() => reader.close());
+  const read = (name: string, caption = '') => extractPicture({ bytes: readFileSync(new URL(`fixtures/${name}.jpg`, import.meta.url)), type: 'image/jpeg' }, caption, reader, ai);
+
+  it('is not asked when every price was found on a label', async () => {
+    expect((await read('gold-dark')).events).toMatchObject([{ direction: 'SELL', stop_loss: 4343.75 }]);
+    expect(requests).toHaveLength(0);
+  });
+
+  it('checks measured prices, and never replaces them', async () => {
+    reply.events = [event({ entry: { type: 'MARKET', min: 4328.5, max: 4328.5 }, stop_loss: 4313.5, take_profit: [4343.5] })];
+    const r = await read('gold-no-labels');
+    expect(requests[0]!.body.messages[0].content[0]).toMatchObject({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg' } });
+    expect(r.extractor).toBe('rules + chart reader + claude-opus-5-6');
+    expect(r.events[0]!.stop_loss).toBeCloseTo(4323.5, 0);
+    expect(r.events[0]!.ambiguities.join()).toMatch(/The AI read a different stop loss: 4313.5 instead of/);
+  });
+
+  it('says when only the AI could read a chart', async () => {
+    reply.events = [event({ entry: { type: 'MARKET', min: 4328, max: 4328 }, stop_loss: 4323, take_profit: [4343] })];
+    const r = await read('gold-no-trade');
+    expect(r.events[0]).toMatchObject({ instrument: 'XAUUSD', stop_loss: 4323 });
+    expect(r.events[0]!.ambiguities.join()).toContain('Only the AI could read this chart');
+    reply = { status: 500 };
+    expect(await read('gold-no-trade')).toMatchObject({ events: [{ event_type: 'COMMENTARY' }], aiError: expect.stringContaining('AI service') });
+  });
+});
+
+describe('testing with a picture', () => {
+  it('stores it, serves it to signed-in users and refuses other files', async () => {
+    const ctx = await startApp();
+    try {
+      const { api, cookie } = await ownerClient(ctx.app);
+      const bytes = readFileSync(new URL('fixtures/gold-dark.jpg', import.meta.url));
+      const sent = await api('POST', '/api/messages/test-picture?text=chart', bytes, { 'content-type': 'image/jpeg' });
+      expect(sent.status).toBe(200);
+      expect((await api('GET', '/api/messages')).body.messages).toMatchObject([{ id: sent.body.id, text: 'chart', media: 'photo', picture: true, chart: null }]);
+      const got = await ctx.app.inject({ url: `/api/messages/${sent.body.id}/picture`, headers: { host: 'localhost:4000', cookie } });
+      expect([got.headers['content-type'], got.rawPayload.equals(bytes)]).toEqual(['image/jpeg', true]);
+      expect((await api('POST', '/api/messages/test-picture', Buffer.from('<svg/>'), { 'content-type': 'image/png' })).status).toBe(422);
+      expect((await api('POST', '/api/messages/test-picture', Buffer.alloc(11 * 1024 * 1024), { 'content-type': 'image/png' })).status).toBe(413);
     } finally { await ctx.close(); }
   });
 });

@@ -11,6 +11,8 @@ export async function startFakeTelegram(port = 0) {
     /** Set to an HTTP status to make every request fail. */
     fail: 0,
     calls: [],
+    /** Pictures by file id. */
+    files: {},
     push(update) { const u = { update_id: state.nextId++, ...update }; state.updates.push(u); return u; },
   };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -20,7 +22,9 @@ export async function startFakeTelegram(port = 0) {
     const body = raw ? JSON.parse(raw) : {};
     const send = (status, data) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
     const error = (code, description, parameters) => send(code, { ok: false, error_code: code, description, ...(parameters && { parameters }) });
-    if (req.url === '/control') { for (const u of body.updates ?? []) state.push(u); Object.assign(state.members, body.members); return send(200, { ok: true }); }
+    if (req.url === '/control') { for (const u of body.updates ?? []) state.push(u); Object.assign(state.members, body.members); for (const [id, data] of Object.entries(body.files ?? {})) state.files[id] = Buffer.from(data, 'base64'); return send(200, { ok: true }); }
+    const [, fileToken, fileId] = /^\/file\/bot([^/]+)\/photos\/(\w+)$/.exec(req.url) ?? [];
+    if (fileToken === TOKEN && state.files[fileId]) return res.end(state.files[fileId]);
     const [, token, method] = /^\/bot([^/]+)\/(\w+)$/.exec(req.url) ?? [];
     state.calls.push({ method, body });
     if (token !== TOKEN) return error(401, 'Unauthorized');
@@ -28,6 +32,7 @@ export async function startFakeTelegram(port = 0) {
     if (method === 'getMe') return send(200, { ok: true, result: BOT });
     if (method === 'getWebhookInfo') return send(200, { ok: true, result: { url: state.webhook } });
     if (method === 'getChatMember') return state.members[body.chat_id] ? send(200, { ok: true, result: { status: state.members[body.chat_id] } }) : error(400, 'Bad Request: member list is inaccessible');
+    if (method === 'getFile') return state.files[body.file_id] ? send(200, { ok: true, result: { file_id: body.file_id, file_size: state.files[body.file_id].length, file_path: `photos/${body.file_id}` } }) : error(400, 'Bad Request: invalid file_id');
     if (method === 'getUpdates') {
       if (body.offset !== undefined) state.updates = state.updates.filter((u) => u.update_id >= body.offset);
       for (let waited = 0; !state.updates.length && waited < (body.timeout ?? 0) * 1000 && !res.destroyed; waited += 50) await sleep(50);

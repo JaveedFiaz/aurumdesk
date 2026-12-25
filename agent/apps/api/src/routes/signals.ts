@@ -8,10 +8,11 @@ import type { Bus } from '../bus.js';
 import type { Config } from '../config.js';
 import type { Db } from '../db/index.js';
 import { HttpError } from '../errors.js';
+import { MAX_PICTURE_BYTES, PICTURE_TYPES, pictureType } from '../chart/read.js';
 import { AiError, extractWithAi, type AiOptions } from '../signals/ai.js';
 import { getAiOptions, getAiSettings, saveAiSettings, setAiStatus } from '../signals/ai-settings.js';
 import type { SignalEngine } from '../signals/engine.js';
-import { listApprovals, listMessages, listSignals, signalHistory } from '../signals/store.js';
+import { listApprovals, listMessages, listSignals, loadPicture, signalHistory } from '../signals/store.js';
 
 const uuid = z.uuid();
 const params = z.object({ id: uuid });
@@ -48,6 +49,21 @@ export function signalRoutes(app: FastifyInstance, { config, db, bus, engine, wa
     const { id } = await engine.ingest({ source: 'REPLAY', channelId: 'test', externalId: randomUUID(), text, occurredAt: new Date() });
     wake();
     return { id };
+  });
+
+  app.addContentTypeParser(Object.values(PICTURE_TYPES), { parseAs: 'buffer', bodyLimit: MAX_PICTURE_BYTES }, (_req, body, done) => done(null, body));
+  app.post('/api/messages/test-picture', { ...trader, bodyLimit: MAX_PICTURE_BYTES }, async (req) => {
+    const { text } = z.object({ text: z.string().trim().max(4096).default('') }).parse(req.query);
+    if (!Buffer.isBuffer(req.body) || !(await pictureType(req.body))) throw new HttpError(422, 'Choose a JPEG, PNG or WebP picture.');
+    const { id } = await engine.ingest({ source: 'REPLAY', channelId: 'test', externalId: randomUUID(), text, occurredAt: new Date(), media: { type: 'photo' }, picture: req.body });
+    wake();
+    return { id };
+  });
+
+  app.get('/api/messages/:id/picture', viewer, async (req, reply) => {
+    const picture = await loadPicture(db, params.parse(req.params).id);
+    if (!picture) throw new HttpError(404, 'This message has no picture.');
+    return reply.type(picture.type).header('content-disposition', 'inline').send(picture.bytes);
   });
 
   app.get('/api/approvals', viewer, async () => ({ approvals: await listApprovals(db) }));

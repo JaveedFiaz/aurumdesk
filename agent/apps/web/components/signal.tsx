@@ -22,7 +22,7 @@ const range = (min: number | null, max: number | null) => (min === null ? '' : m
 export function entryText(s: Pick<SignalLevels, 'entryType' | 'entryMin' | 'entryMax'>): string {
   if (!s.entryType) return 'not stated';
   const p = range(s.entryMin, s.entryMax);
-  return s.entryType === 'MARKET' ? (p ? `now, ${p}` : 'now') : `${s.entryType === 'LIMIT' ? 'limit' : 'stop'} ${p}`;
+  return s.entryType === 'MARKET' ? (p ? `now, ${p}` : 'now') : `${s.entryType === 'LIMIT' ? 'limit order' : 'stop order'} ${p}`;
 }
 
 /** What one instruction was understood to say, in words. */
@@ -47,4 +47,11 @@ export const Reasons = ({ reasons }: { reasons: Reason[] }) => (
   <ul className="space-y-0.5">{reasons.map((r, i) => <li key={i} className={TONE[r.level]}>{r.message}</li>)}</ul>
 );
 
-export const Quote = ({ text }: { text: string }) => <p className="max-w-prose border-l-2 border-line pl-3 break-words whitespace-pre-wrap">{text}</p>;
+export const Quote = ({ text }: { text: string }) => text.trim() && <p className="max-w-prose border-l-2 border-line pl-3 break-words whitespace-pre-wrap">{text}</p>;
+
+/** Opens at full size, because the prices on a chart are small. */
+export const Picture = ({ of, small }: { of: string; small?: boolean }) => (
+  <a href={`/api/messages/${of}/picture`} target="_blank" rel="noreferrer" className="block w-fit">
+    <img src={`/api/messages/${of}/picture`} alt="Picture sent with this message. Opens at full size." loading="lazy" className={`${small ? 'max-h-40' : 'max-h-[32rem]'} max-w-full rounded border border-line`} />
+  </a>
+);

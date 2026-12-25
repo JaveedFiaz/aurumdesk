@@ -106,6 +106,17 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   await expect(page.getByText('From VIP signals.')).toBeVisible();
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/telegram-signal.png`, fullPage: true });
 
+  // A chart picture becomes one plan for each side, shown next to the picture.
+  await page.getByLabel('Chart picture').setInputFiles(process.env.CHART ?? 'apps/api/tests/fixtures/btc-two-plans.jpg');
+  await page.getByRole('button', { name: 'Read message' }).click();
+  await expect(page.getByRole('status').getByText('New trade: sell BTCUSD')).toBeVisible({ timeout: 30_000 });
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/chart-test.png` });
+  await page.getByRole('link', { name: 'Approvals' }).click();
+  const plan = page.getByRole('article', { name: 'BUY BTCUSD' });
+  await expect(plan.getByText('Conditions on the chart:')).toBeVisible();
+  await expect.poll(() => plan.getByRole('img').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(500);
+  if (process.env.SHOTS) await plan.screenshot({ path: `${process.env.SHOTS}/chart-approval.png` });
+
   // The AI reader cannot be turned on without a key.
   await page.getByRole('link', { name: 'Settings' }).click();
   await expect(page.getByRole('button', { name: 'Check and turn on' })).toBeDisabled();

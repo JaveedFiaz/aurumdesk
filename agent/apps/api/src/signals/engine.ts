@@ -1,13 +1,16 @@
 import { createHash } from 'node:crypto';
-import type { ExtractedEvent, Reason, RiskConfig, Signal, SignalEdit, SignalLevels, SignalStatus, Source } from '@agent/shared';
+import type { ChartReading, ExtractedEvent, Reason, RiskConfig, Signal, SignalEdit, SignalLevels, SignalStatus, Source } from '@agent/shared';
 import { audit, writeAudit, type AuditInput } from '../audit.js';
 import type { Bus } from '../bus.js';
 import { isConnectionError, transaction, type Db, type Queryable } from '../db/index.js';
 import { HttpError } from '../errors.js';
 import { getSettings } from '../settings.js';
+import { TextReader } from '../chart/ocr.js';
+import { pictureType } from '../chart/read.js';
 import type { AiOptions } from './ai.js';
-import { extract, type Extraction } from './extract.js';
-import { findSignals, levelsOf, OPEN, type StoredSignal } from './store.js';
+import { extract, extractPicture, type Extraction } from './extract.js';
+import { mentionsTrading } from './rules.js';
+import { findSignals, levelsOf, loadPicture, OPEN, type StoredSignal } from './store.js';
 import { dedupeKey, expiryOf, statusFor, validate } from './validate.js';
 
 const DUPLICATE_HOURS = 6;
@@ -17,8 +20,9 @@ const RELATED_MINUTES = 30;
 const COMPLETION_MINUTES = 10;
 const UPDATE_DAYS = 7;
 const MAX_ATTEMPTS = 5;
+const PICTURE_ATTEMPTS = 3;
 
-/** An attachment. Kept so that Phase 4 can read pictures and speech. */
+/** An attachment. Pictures are read; speech is kept for later. */
 export interface Media {
   type: 'photo' | 'voice message' | 'video' | 'file' | 'poll' | 'story' | 'paid media';
   fileId?: string;
@@ -40,12 +44,17 @@ export interface Incoming {
   /** Name of the channel or chat, for display. */
   channel?: string;
   media?: Media;
+  /** The picture itself, when it came with the message. Otherwise it is fetched before reading. */
+  picture?: Buffer;
   /** Things the text alone does not show, such as crossed-out words. They always lead to a question. */
   doubts?: string[];
 }
 
 interface SourceEvent { id: string; source: Source; channel_id: string; external_id: string; revision: number; body: string | null; raw: Pick<Incoming, 'replyTo' | 'channel' | 'media' | 'doubts'>; occurred_at: Date }
-interface Context { tx: Queryable; source: SourceEvent; risk: RiskConfig; logs: AuditInput[]; extractor: string }
+interface Context { tx: Queryable; source: SourceEvent; risk: RiskConfig; logs: AuditInput[]; extractor: string; chart?: ChartReading }
+
+/** Gets a picture from its source. Throws a readable reason when that fails, with `temporary` set when it is worth trying again. */
+export type FetchPicture = (source: Source, media: Media) => Promise<Buffer>;
 
 const describe = (s: SignalLevels) => `${s.direction ?? 'Unclear'} ${s.instrument ?? 'unknown instrument'}`;
 const confirm = (code: string, message: string): Reason => ({ level: 'CONFIRM', code, message });
@@ -55,6 +64,7 @@ export class SignalEngine {
   private readonly attempts = new Map<string, number>();
   private draining: Promise<void> | null = null;
   private again = false;
+  private readonly reader = new TextReader();
 
   constructor(
     private readonly db: Db,
@@ -62,7 +72,10 @@ export class SignalEngine {
     /** Returns the AI settings when the AI reader is on, else null. */
     private readonly ai: () => Promise<AiOptions | null> = async () => null,
     private readonly onAiResult: (error: string | null) => Promise<void> = async () => {},
+    private readonly fetchPicture: FetchPicture = async () => { throw new Error('This source has no pictures.'); },
   ) {}
+
+  close(): Promise<void> { return this.reader.close(); }
 
   /** Stores a message exactly as received. A repeat is ignored; a changed text becomes a new revision. */
   async ingest(m: Incoming): Promise<{ id: string; isNew: boolean }> {
@@ -83,6 +96,7 @@ export class SignalEngine {
         `INSERT INTO source_events (source, channel_id, external_id, revision, kind, body, content_hash, raw, occurred_at)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
         [m.source, m.channelId, m.externalId, last ? last.revision + 1 : 0, m.media ? KIND[m.media.type] ?? 'OTHER' : 'TEXT', text, hash, raw, m.occurredAt]);
+      if (m.picture) await savePicture(tx, inserted.rows[0]!.id, m.picture);
       return { id: inserted.rows[0]!.id, isNew: true };
     });
   }
@@ -110,8 +124,8 @@ export class SignalEngine {
   private async attempt(event: SourceEvent): Promise<boolean> {
     try {
       const ai = await this.ai();
-      const extraction = await extract(event.body ?? '', ai);
-      if (ai && (extraction.aiError || extraction.extractor !== 'rules')) await this.onAiResult(extraction.aiError ?? null);
+      const extraction = await this.read(event, ai);
+      if (ai && (extraction.aiError || extraction.extractor.includes(ai.model))) await this.onAiResult(extraction.aiError ?? null);
       const { doubts } = event.raw;
       if (doubts?.length) extraction.events = extraction.events.map((e) => withDoubts(e, doubts));
       await this.apply(event, extraction);
@@ -131,19 +145,46 @@ export class SignalEngine {
     }
   }
 
+  private async read(event: SourceEvent, ai: AiOptions | null): Promise<Extraction> {
+    const text = event.body ?? '';
+    if (event.raw.media?.type !== 'photo') return extract(text, ai);
+    const picture = await this.pictureOf(event);
+    return picture ? extractPicture(picture, text, this.reader, ai) : extract(text, ai);
+  }
+
+  /** The stored picture, fetched and stored first if needed. Null when it cannot be had: the text is then used alone. */
+  private async pictureOf(event: SourceEvent) {
+    const stored = await loadPicture(this.db, event.id);
+    if (stored) return stored;
+    const { media } = event.raw;
+    try {
+      await savePicture(this.db, event.id, await this.fetchPicture(event.source, media!));
+      return await loadPicture(this.db, event.id);
+    } catch (e) {
+      if (isConnectionError(e)) throw e;
+      // A short network problem is worth waiting for. After that, later messages must not wait any longer.
+      if ((e as { temporary?: boolean }).temporary && (this.attempts.get(event.id) ?? 0) < PICTURE_ATTEMPTS - 1) throw e;
+      await audit(this.db, this.bus, { level: 'WARN', category: 'SOURCE', event: 'PICTURE_FAILED', message: `A picture could not be loaded. ${(e as Error).message}`, data: { sourceEventId: event.id } });
+      return null;
+    }
+  }
+
   private async apply(source: SourceEvent, x: Extraction): Promise<void> {
     const logs: AuditInput[] = [];
     const entries = await transaction(this.db, async (tx) => {
       await lockSignals(tx);
       const claimed = await tx.query('INSERT INTO extractions (source_event_id, extractor, events, details) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING 1',
-        [source.id, x.extractor, JSON.stringify(x.events), x.aiError ? { aiError: x.aiError } : {}]);
+        [source.id, x.extractor, JSON.stringify(x.events), { ...(x.aiError && { aiError: x.aiError }), ...(x.chart && { chart: x.chart }) }]);
       if (!claimed.rows.length) return [];
-      if (x.aiError) logs.push({ level: 'WARN', category: 'AI', event: 'AI_FAILED', message: `${x.aiError} The rules were used instead.` });
+      if (x.aiError) logs.push({ level: 'WARN', category: 'AI', event: 'AI_FAILED', message: `${x.aiError} The agent's own reading was used instead.` });
       const { media, channel } = source.raw;
-      if (media && !source.body?.trim() && !media.group) {
-        logs.push({ level: 'WARN', category: 'SOURCE', event: 'MEDIA_NOT_READ', message: `A ${media.type} without text arrived${channel ? ` from ${channel}` : ''}. The agent cannot read it yet, so check it yourself.` });
+      if (x.chart?.problem && mentionsTrading(x.chart.text.join('\n')) && x.events.every((e) => e.event_type === 'COMMENTARY')) {
+        logs.push({ level: 'WARN', category: 'SIGNAL', event: 'CHART_NOT_READ', message: `A chart${channel ? ` from ${channel}` : ''} could not be read, so check it yourself. ${x.chart.problem}` });
       }
-      const c: Context = { tx, source, risk: (await getSettings(tx)).risk, logs, extractor: x.extractor };
+      if (media && !x.chart && !source.body?.trim() && !media.group) {
+        logs.push({ level: 'WARN', category: 'SOURCE', event: 'MEDIA_NOT_READ', message: `A ${media.type} without text arrived${channel ? ` from ${channel}` : ''}. It was not read, so check it yourself.` });
+      }
+      const c: Context = { tx, source, risk: (await getSettings(tx)).risk, logs, extractor: x.extractor, ...(x.chart && { chart: x.chart }) };
       if (!(source.revision > 0 && await this.applyEdit(c, x.events))) {
         for (const e of x.events) await this.applyEvent(c, e);
       }
@@ -171,7 +212,7 @@ export class SignalEngine {
   private async newTrade(c: Context, e: ExtractedEvent): Promise<void> {
     const levels = levelsFrom(e);
     const reasons = validate(levels, { risk: c.risk, ambiguities: e.ambiguities, confidence: e.extraction_confidence });
-    reasons.push(...mediaNote(c.source));
+    reasons.push(...mediaNote(c));
     reasons.push(...await this.compare(c, levels));
     const expires = expiryOf(c.source.occurred_at, levels.entryType, c.risk);
     let status: SignalStatus = statusFor(reasons);
@@ -196,9 +237,10 @@ export class SignalEngine {
   private async compare(c: Context, levels: SignalLevels, exceptId?: string): Promise<Reason[]> {
     if (!levels.instrument || !levels.direction) return [];
     const at = c.source.occurred_at;
-    const all = (await findSignals(c.tx, `s.instrument = $1 AND s.status = ANY($2) AND s.signalled_at BETWEEN $3::timestamptz - make_interval(hours => $4) AND $3::timestamptz + interval '1 hour'
+    // A chart can show a long and a short plan. They belong together and are no conflict.
+    const all = (await findSignals(c.tx, `s.instrument = $1 AND s.source_event_id <> $6 AND s.status = ANY($2) AND s.signalled_at BETWEEN $3::timestamptz - make_interval(hours => $4) AND $3::timestamptz + interval '1 hour'
        AND (s.source = 'REPLAY') = ($5 = 'REPLAY')
-       ORDER BY s.signalled_at DESC`, [levels.instrument, [...OPEN, 'REJECTED', 'CANCELLED', 'CLOSED'], at, DUPLICATE_HOURS, c.source.source])).filter((s) => s.id !== exceptId);
+       ORDER BY s.signalled_at DESC`, [levels.instrument, [...OPEN, 'REJECTED', 'CANCELLED', 'CLOSED'], at, DUPLICATE_HOURS, c.source.source, c.source.id])).filter((s) => s.id !== exceptId);
     const recent = all.filter((s) => OPEN.includes(s.status));
     const twin = recent.find((s) => dedupeKey(s) === dedupeKey(levels));
     if (twin) return [{ level: 'REJECT', code: 'duplicate', message: `The same trade was already received from ${twin.source.toLowerCase()} at ${twin.signalledAt.slice(11, 16)} UTC.` }];
@@ -298,6 +340,8 @@ export class SignalEngine {
     const earlier = await findSignals(c.tx, 'e.source = $1 AND e.channel_id = $2 AND e.external_id = $3 AND s.status = ANY($4)',
       [source.source, source.channel_id, source.external_id, OPEN]);
     if (!earlier.length) return this.editWithoutOpenSignal(c, events);
+    // The usual case for a chart with two plans whose caption was corrected.
+    if (same((await this.previousEvents(c)).map(eventKey), events.map(eventKey))) return true;
     c.logs.push({ category: 'SIGNAL', event: 'MESSAGE_EDITED', message: `The message behind ${earlier.map(describe).join(' and ')} was edited` });
 
     const trades = events.filter((e) => e.event_type === 'NEW_TRADE');
@@ -316,7 +360,7 @@ export class SignalEngine {
       if (levels.direction === before.direction) levels.direction = now.direction;
       if (dedupeKey(levels) === dedupeKey(only) && !e.ambiguities.length) return true;
       const reasons = validate(levels, { risk: c.risk, ambiguities: e.ambiguities, confidence: e.extraction_confidence });
-      reasons.push(...await this.compare(c, levels, only.id), ...only.reasons.filter((r) => r.code === 'moved_on'), ...mediaNote(source));
+      reasons.push(...await this.compare(c, levels, only.id), ...only.reasons.filter((r) => r.code === 'moved_on'), ...mediaNote(c));
       await c.tx.query('UPDATE signals SET extraction = $2, confidence = $3 WHERE id = $1', [only.id, { extractor: c.extractor, event: e }, e.extraction_confidence]);
       await this.change(c, only, levels, statusFor(reasons), reasons, 'STATUS_CHANGE', e, 'edited');
       this.report(c, { ...levels, id: only.id }, statusFor(reasons), reasons);
@@ -330,13 +374,18 @@ export class SignalEngine {
     return true;
   }
 
+  private async previousEvents({ tx, source }: Context): Promise<ExtractedEvent[]> {
+    return (await tx.query<{ events: ExtractedEvent[] }>(
+      `SELECT x.events FROM extractions x JOIN source_events e ON e.id = x.source_event_id
+       WHERE e.source = $1 AND e.channel_id = $2 AND e.external_id = $3 AND e.revision < $4 ORDER BY e.revision DESC LIMIT 1`,
+      [source.source, source.channel_id, source.external_id, source.revision])).rows[0]?.events ?? [];
+  }
+
   /** Nothing is open for this message. An edit must not repeat an instruction, or bring back a trade that ended. */
   private async editWithoutOpenSignal(c: Context, events: ExtractedEvent[]): Promise<boolean> {
     const { source } = c;
     const key = [source.source, source.channel_id, source.external_id];
-    const previous = (await c.tx.query<{ events: ExtractedEvent[] }>(
-      `SELECT x.events FROM extractions x JOIN source_events e ON e.id = x.source_event_id
-       WHERE e.source = $1 AND e.channel_id = $2 AND e.external_id = $3 AND e.revision < $4 ORDER BY e.revision DESC LIMIT 1`, [...key, source.revision])).rows[0]?.events ?? [];
+    const previous = await this.previousEvents(c);
     if (previous.map(eventKey).join() === events.map(eventKey).join()) return true;
     const ended = (await findSignals(c.tx, 'e.source = $1 AND e.channel_id = $2 AND e.external_id = $3', key))
       .some((s) => ['CANCELLED', 'CLOSED'].includes(s.status) || s.reasons.some((r) => r.code === 'rejected_by_user'));
@@ -470,7 +519,14 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 /** Equal for two readings that say the same thing. Field order is fixed because the database does not keep it. */
 const eventKey = (e: ExtractedEvent) => JSON.stringify([e.event_type, dedupeKey(levelsFrom(e)), e.stop_to_breakeven, e.target_reached, e.close_percent, e.ambiguities]);
 const withDoubts = (e: ExtractedEvent, doubts: string[]): ExtractedEvent => (e.event_type === 'COMMENTARY' ? e : { ...e, ambiguities: [...e.ambiguities, ...doubts] });
-const mediaNote = (s: SourceEvent): Reason[] => (s.raw.media ? [{ level: 'NOTE', code: 'media_not_read', message: `The attached ${s.raw.media.type} was not read.` }] : []);
+const mediaNote = ({ source: { raw: { media } }, chart }: Context): Reason[] => (media && !chart?.plans.length ? [{ level: 'NOTE', code: 'media_not_read', message: chart ? 'No trade was found on the attached picture.' : `The attached ${media.type} was not read.` }] : []);
+
+async function savePicture(q: Queryable, id: string, bytes: Buffer): Promise<void> {
+  const type = await pictureType(bytes);
+  if (!type) throw new Error('The file is not a picture that can be read.');
+  await q.query(`INSERT INTO media_assets (source_event_id, kind, mime_type, sha256, size_bytes, bytes) VALUES ($1,'IMAGE',$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
+    [id, type, createHash('sha256').update(bytes).digest('hex'), bytes.length, bytes]);
+}
 
 /** Moving a stop further away raises the risk of the trade, so it is never automatic. */
 function riskDoubts(s: Signal, e: ExtractedEvent): Reason[] {

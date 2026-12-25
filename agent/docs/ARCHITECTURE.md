@@ -22,6 +22,7 @@ Browser <--HTTP + WebSocket--> API --> PostgreSQL (source of truth)
 | `apps/api/migrations` | Database schema. Applied files are never edited; add a new one |
 | `apps/api/src/signals` | Signal engine: `rules.ts` and `ai.ts` read, `validate.ts` checks, `engine.ts` matches, stores and decides |
 | `apps/api/src/telegram` | Telegram: `api.ts` calls the Bot API, `reader.ts` runs in the worker and stores messages |
+| `apps/api/src/chart` | Chart pictures: `geometry.ts` finds boxes and the price scale, `ocr.ts` reads text, `read.ts` combines them, `signal.ts` turns them into events |
 | `apps/web` | Next.js dashboard, exported as static files and served by the API |
 | `services/media` | Python speech and chart analysis, added in Phase 4 |
 | `scripts`, `e2e` | Windows scripts, browser test |
@@ -33,6 +34,7 @@ Browser <--HTTP + WebSocket--> API --> PostgreSQL (source of truth)
 - **One order per intent.** `orders.execution_key` is unique. An order whose result is unknown becomes `UNCERTAIN` and is reconciled, never resent.
 - **One path for every message.** Sources call `SignalEngine.ingest`; only the worker processes. Order is by arrival, and a row in `extractions` makes each message count exactly once.
 - **Stored first, confirmed second.** Telegram is told a message arrived only after it is in the database. A crash can repeat a message, which is ignored, but not lose one.
+- **Pictures are measured, not guessed.** A printed price counts only where the scale says it belongs. The AI can add a doubt but never change a measured price.
 - **Doubt goes to a person.** The engine never picks between conflicting signals or guesses which signal an update means. An approval applies only to the version that was on screen.
 - **Permanent history.** Triggers block changing or deleting source messages, signal events, deals and logs. An edited message is a new revision.
 - **This PC only.** The port is bound to 127.0.0.1. Requests with an unknown host or origin are refused.

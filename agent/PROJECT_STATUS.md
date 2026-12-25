@@ -1,19 +1,37 @@
 # Project status
 
-Updated 2026-12-25. Current state: **Phase 3 built, waiting for a first test with your own bot.**
+Updated 2026-12-25. Current state: **Phase 4, first part (chart pictures) built. Phase 3 still needs a first test with your own bot.**
 
 | Phase | State |
 |---|---|
 | 1. Foundation | Done |
 | 2. Signal engine | Done, except that no real channel messages or AI key were available to test with |
 | 3. Telegram | Built and tested against a stand-in. Not yet tested with real messages |
-| 4. YouTube audio and chart analysis | Next |
+| 4. YouTube audio and chart analysis | Chart pictures built. Livestream audio and video not started |
 | 5. WhatsApp forwarding | Not started |
 | 6. Risk engine | Not started (signal lifetime and blocked instruments are applied; the other limits are only stored) |
 | 7. Paper trading | Not started |
 | 8. Exness demo | Not started, depends on Exness (see below) |
 | 9. Final dashboard | Started: Overview, Signal feed, Approvals, Signal sources, Risk limits, System logs, Settings |
 | 10. Reliability and deployment | Started: Docker, Windows scripts, restart recovery |
+
+## Phase 4, first part: chart pictures
+
+A picture from Telegram, or one chosen in **Signal feed > Chart picture**, is read on this PC. No AI key is needed and nothing is sent out.
+
+| Requirement | State |
+|---|---|
+| Long and short boxes, light and dark charts, screenshots from a phone | Done |
+| Each price found twice: measured on the price scale, and read from its printed label | Done. A price without a label is marked as approximate |
+| Instrument, timeframe, current price and the written conditions | Done |
+| Text and chart compared; every difference is a question for you | Done |
+| Optional AI check when the drawing leaves something open. It cannot replace a measured price | Done, tested with a stand-in only |
+| Picture stored in the database and shown next to the prices | Done |
+| A trade read from a picture always needs approval | Done, on purpose |
+
+**Tested with** the owner's real BTCUSD chart (all six prices exact; in half-size copies some labels were unreadable and those prices were up to 6 points off and marked as approximate; the picture is not in the repository) and four artificial charts. More real charts are needed before trusting other drawing styles.
+
+**Not read:** arrows, plain lines without a box, handwriting, charts whose price scale is cut off, and pictures inside videos. These are logged for you to check.
 
 ## Phase 3: Telegram
 
@@ -27,7 +45,8 @@ Set up in **Signal sources**; steps are in [docs/TELEGRAM.md](docs/TELEGRAM.md).
 | Nothing is read until the owner allows the channel or chat | Done |
 | Test, pause, change and remove the connection; outages and lost access are logged | Done |
 | Edits do not repeat an instruction, undo a later stop change or revive an ended trade | Done |
-| Pictures and voice messages | Recorded and shown as not read. Reading them comes with Phase 4 |
+| Pictures | Read since Phase 4 |
+| Voice messages | Recorded and shown as not read. Comes with the audio part of Phase 4 |
 
 The real Telegram service was reached and refused a wrong token as expected. **Not tested:** receiving real messages, which needs your bot. The tests use a stand-in (`e2e/fake-telegram.mjs`) that follows the published API description.
 
@@ -51,7 +70,7 @@ The optional AI reader (Settings) handles only what the rules cannot read. It ca
 
 | Check | Result |
 |---|---|
-| API, engine, rules and database tests on real PostgreSQL and Redis | 193 passed (217 with Phase 3) |
+| API, engine, rules and database tests on real PostgreSQL and Redis | 193 passed (243 with Phases 3 and 4) |
 | Browser test, including test message, approval with correction and choosing a signal | 1 passed |
 | Upgrade of a Phase 1 database | Settings kept |
 
@@ -76,7 +95,7 @@ The channel posts plans as chart pictures, for example: "Long above 48,050 / 48,
 
 | Requirement | Phase |
 |---|---|
-| Read the picture: instrument, timeframe, both sides, entry, stop and target from the drawn boxes and price labels | 4 |
+| Read the picture: instrument, timeframe, both sides, entry, stop and target from the drawn boxes and price labels | Done |
 | Keep a plan as "waiting". Trigger one side only after a break, a candle close and a retest | 4, 6 and 7. The exact rules are not agreed yet |
 | **Wider stop on BTCUSD: 300 to 400 points (dollars) from the entry**, instead of the chart's stop (58 on this chart). The original stop stays in the history | 6 |
 | A wider stop means a smaller position, so the money at risk stays within the limits | 6 |
