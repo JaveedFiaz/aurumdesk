@@ -6,7 +6,7 @@ Updated 2026-12-25. Current state: **Phase 3 built, waiting for a first test wit
 |---|---|
 | 1. Foundation | Done |
 | 2. Signal engine | Done, except that no real channel messages or AI key were available to test with |
-| 3. Telegram | Built and tested against a stand-in. Not yet tested with real Telegram |
+| 3. Telegram | Built and tested against a stand-in. Not yet tested with real messages |
 | 4. YouTube audio and chart analysis | Next |
 | 5. WhatsApp forwarding | Not started |
 | 6. Risk engine | Not started (signal lifetime and blocked instruments are applied; the other limits are only stored) |
@@ -29,7 +29,7 @@ Set up in **Signal sources**; steps are in [docs/TELEGRAM.md](docs/TELEGRAM.md).
 | Edits do not repeat an instruction, undo a later stop change or revive an ended trade | Done |
 | Pictures and voice messages | Recorded and shown as not read. Reading them comes with Phase 4 |
 
-**Not tested:** the real Telegram service. The tests use a stand-in (`e2e/fake-telegram.mjs`) that follows the published API description.
+The real Telegram service was reached and refused a wrong token as expected. **Not tested:** receiving real messages, which needs your bot. The tests use a stand-in (`e2e/fake-telegram.mjs`) that follows the published API description.
 
 ## Phase 2: signal engine
 
