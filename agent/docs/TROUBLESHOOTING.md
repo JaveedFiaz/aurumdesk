@@ -5,7 +5,7 @@
 | "Docker Desktop is not running" | Open Docker Desktop, wait for "Engine running", run `start.bat` again. |
 | "The .env file is missing but a database ... exists" | Put your saved copy of `.env` back in the `agent` folder. If it is lost, the old data cannot be opened with a new password. `docker compose down -v` erases it all, but Docker needs a `.env` to run that command, so ask for help first if the data matters. |
 | "port is already allocated" | Another program uses port 4000. Change `AGENT_PORT` in `.env`, then run `start.bat`. |
-| "Unknown host" in the browser | Open the agent as `http://localhost:4000`. Other names and addresses are refused on purpose. |
+| "Unknown host" in the browser | Open the agent as `http://localhost:4000`. Other names and addresses are refused on purpose. For your phone, see [PHONE.md](PHONE.md). |
 | "Too many attempts" at sign-in | Wait one minute. |
 | Telegram: "could not be reached" | Check the internet connection. Some countries and networks block Telegram; then the agent cannot use it either. |
 | Telegram: "signed the agent out" | You ended the session in Telegram, or Telegram did. Press **Sign in again** in Signal sources. |

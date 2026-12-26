@@ -54,7 +54,7 @@
   .btn-stop { background: linear-gradient(180deg, #e0283c, #bd142a); box-shadow: inset 0 1px 0 #ffffff33, 0 0 22px -4px #ff2d45aa; }
 
   .icon-btn { @apply grid size-10 shrink-0 place-items-center rounded-full border border-line bg-raised/60 text-dim transition-colors hover:text-ink aria-pressed:border-transparent aria-pressed:bg-blue aria-pressed:text-ground pointer-coarse:size-11; }
-  .field { @apply min-h-10 w-full rounded-xl border border-line bg-ground/70 px-3 text-ink transition-colors hover:border-dim/60 aria-invalid:border-down pointer-coarse:min-h-11; }
+  .field { @apply min-h-10 w-full rounded-xl border border-line bg-ground/70 px-3 text-ink transition-colors hover:border-dim/60 aria-invalid:border-down pointer-coarse:min-h-11 pointer-coarse:text-base; } /* iPhones zoom in on fields with smaller text. */
 
   /* A row of choices with one selected. */
   .segments { @apply flex w-fit max-w-full gap-1 overflow-x-auto rounded-full border border-line bg-ground/60 p-1; }

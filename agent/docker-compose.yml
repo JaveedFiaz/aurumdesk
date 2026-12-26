@@ -12,6 +12,7 @@ x-service: &service
     HOST: 0.0.0.0
     ALLOW_NON_LOOPBACK: "1"
     PUBLIC_PORT: ${AGENT_PORT:-4000}
+    PHONE_URL: ${PHONE_URL:-}
   depends_on:
     postgres: { condition: service_healthy }
     redis: { condition: service_healthy }

@@ -19,7 +19,7 @@ const logQuery = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(100),
 });
 
-export function systemRoutes(app: FastifyInstance, d: { db: Db; bus: Bus; settings: SettingsService; market: MarketFeed; engine: SignalEngine }) {
+export function systemRoutes(app: FastifyInstance, d: { db: Db; bus: Bus; settings: SettingsService; market: MarketFeed; engine: SignalEngine; phoneUrl: string | null }) {
   const viewer = { preHandler: requireRole('VIEWER') };
   const trader = { preHandler: requireRole('TRADER') };
   const owner = { preHandler: requireRole('OWNER') };
@@ -55,6 +55,7 @@ export function systemRoutes(app: FastifyInstance, d: { db: Db; bus: Bus; settin
       settings,
       components: [...infrastructure, ...integrations],
       recent,
+      phoneUrl: d.phoneUrl,
     };
   });
 

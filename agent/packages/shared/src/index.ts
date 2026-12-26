@@ -137,6 +137,8 @@ export interface Overview {
   settings: SystemSettings;
   components: ComponentStatus[];
   recent: LogEntry[];
+  /** Where your phone opens the agent. Null while phone access is off. */
+  phoneUrl: string | null;
 }
 
 /** A paper or demo trade, as stored. Prices and results come only from the engine that executed it. */

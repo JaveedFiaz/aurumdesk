@@ -286,6 +286,11 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   expect(asked).toBeGreaterThan(3);
   expect(asked).toBeLessThan(40);
 
+  // A phone can add the dashboard to its home screen.
+  const manifest = await (await page.request.get('/manifest.webmanifest')).json();
+  expect(manifest.display).toBe('standalone');
+  for (const i of manifest.icons) expect((await page.request.get(i.src)).headers()['content-type']).toBe('image/png');
+
   // The AI reader cannot be turned on without a key.
   await page.getByRole('link', { name: 'Settings' }).click();
   await expect(page.getByRole('button', { name: 'Check and turn on' })).toBeDisabled();

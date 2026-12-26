@@ -1,5 +1,6 @@
 'use client';
 import type { SystemSettings } from '@agent/shared';
+import { Smartphone } from 'lucide-react';
 import { useState } from 'react';
 import { AiPanel } from '../../components/ai-panel';
 import { useAgent } from '../../components/session';
@@ -39,6 +40,14 @@ export default function SettingsPage() {
         {error && <p role="alert" className="border-t border-line px-4 py-3 text-down">{error}</p>}
       </fieldset>
       <AiPanel />
+      <section className="panel" aria-label="Phone">
+        <h2 className="panel-title"><Smartphone aria-hidden className="size-5 text-sky" />Phone</h2>
+        <div className="space-y-2 px-5 py-4">
+          {overview!.phoneUrl
+            ? <><p>Phone access is on. Open this address on your phone, with Tailscale switched on:</p><p className="font-semibold break-all select-all">{overview!.phoneUrl}</p><p className="text-dim">Sign in with your usual name and password. To turn it off, run phone-off.bat on the PC.</p></>
+            : <><p>Phone access is off.</p><p className="text-dim">Run phone-on.bat in the agent folder on the PC. It uses Tailscale, a free private connection between your own devices. docs/PHONE.md has the steps.</p></>}
+        </div>
+      </section>
       <section className="panel">
         <h2 className="panel-title">Connections</h2>
         <ul className="divide-y divide-line">

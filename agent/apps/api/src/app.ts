@@ -49,6 +49,7 @@ export async function buildApp({ config, db, bus, executionAvailable = false, lo
     return reply.code(500).send({ error: 'The server could not complete this. See System Logs.' });
   });
 
+  const phone = config.PHONE_URL && new URL(config.PHONE_URL).host;
   await app.register(helmet, {
     contentSecurityPolicy: {
       useDefaults: false,
@@ -57,6 +58,8 @@ export async function buildApp({ config, db, bus, executionAvailable = false, lo
         scriptSrc: ["'self'", ...(config.WEB_DIR ? inlineScriptHashes(config.WEB_DIR) : [])],
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:'],
+        // Written out for the live connection, because older iPhones do not count it as 'self'.
+        connectSrc: ["'self'", ...(phone ? [`wss://${phone}`] : [])],
         // The price chart. It runs in its own frame and cannot reach this page.
         frameSrc: ['https://www.tradingview-widget.com'],
         objectSrc: ["'none'"],
@@ -75,6 +78,10 @@ export async function buildApp({ config, db, bus, executionAvailable = false, lo
   app.addHook('onRequest', async (req) => {
     // Unknown Host: DNS rebinding. Unknown Origin on a change or socket: cross-site request.
     if (!config.hosts.has(req.headers.host ?? '')) throw new HttpError(403, 'Unknown host.');
+    // Tailscale marks requests that came from the public internet ("Funnel") and removes this header from anyone else's.
+    // The agent is never public, whatever address such a request claims to be for.
+    if (req.headers['tailscale-funnel-request'] !== undefined) throw new HttpError(403, 'The agent cannot be opened from the public internet.');
+    if (phone && req.headers.host === phone && !req.headers['tailscale-user-login']) throw new HttpError(403, 'Only your own devices can open the agent.');
     const isSocket = req.headers.upgrade?.toLowerCase() === 'websocket';
     if ((isSocket || !['GET', 'HEAD'].includes(req.method)) && !config.origins.has(req.headers.origin ?? '')) {
       throw new HttpError(403, 'Request from an unknown origin.');
@@ -87,7 +94,7 @@ export async function buildApp({ config, db, bus, executionAvailable = false, lo
 
   authRoutes(app, auth);
   const engine = new SignalEngine(db, bus);
-  systemRoutes(app, { engine, market: new MarketFeed(config.MARKET_DATA_URL), db, bus, settings: new SettingsService(db, bus, executionAvailable) });
+  systemRoutes(app, { phoneUrl: config.PHONE_URL ?? null, engine, market: new MarketFeed(config.MARKET_DATA_URL), db, bus, settings: new SettingsService(db, bus, executionAvailable) });
   signalRoutes(app, { config, db, bus, engine, wake, aiBaseUrl });
   sourceRoutes(app, { config, db, bus });
   telegramAccountRoutes(app, { config, db, bus, openAccount });

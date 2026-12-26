@@ -15,6 +15,20 @@ Updated 2026-12-26. Current state: **Phase 6, the risk engine, is built and test
 | 9. Final dashboard | New design built for every page, with live charts. Account figures and real trades follow with Phases 7 and 8 |
 | 10. Reliability and deployment | Started: Docker, Windows scripts, restart recovery |
 
+## Phone access
+
+Asked for by the owner, and free: `phone-on.bat` shares the dashboard with the owner's own devices through Tailscale. Steps are in [docs/PHONE.md](docs/PHONE.md).
+
+| Requirement | State |
+|---|---|
+| Off until the owner turns it on; `phone-off.bat` turns it off | Done |
+| Encrypted, private to the owner's Tailscale account, and the agent's own sign-in on top | Done |
+| Requests from the public internet are refused, even if public sharing is switched on in Tailscale | Done |
+| Icon on the phone's home screen | Done |
+| Alerts on the phone | Not built |
+
+**Tested:** the script in PowerShell 7 with stand-ins for Tailscale and Docker (15 situations), and the dashboard on an emulated iPhone over HTTPS with the headers that Tailscale's source code shows it sends. **Not tested:** real Tailscale, a real phone, and Windows.
+
 ## Phase 6: risk engine
 
 Applies now to every signal: your stop distances, the question about near targets, blocked instruments and signal lifetimes. Changing the limits judges waiting signals again.
@@ -39,7 +53,7 @@ Runs before every order, once an account exists: everything below.
 
 | Check | Result |
 |---|---|
-| All API, engine and database tests, 59 of them for the risk engine | 323 passed |
+| All API, engine and database tests, 59 of them for the risk engine | 327 passed (with phone access) |
 | Browser test, including stop distances, size calculator and daily lock | 1 passed |
 | Upgrade of a database from before Phase 6 | Settings kept, new limits added |
 

@@ -83,7 +83,9 @@ export class Auth {
   }
 
   setCookie(reply: FastifyReply, token: string): void {
-    reply.setCookie(COOKIE, token, { path: '/', httpOnly: true, sameSite: 'strict', secure: this.config.COOKIE_SECURE, maxAge: MAX_AGE_S });
+    // The phone's address is https. The PC's own is not.
+    const secure = this.config.COOKIE_SECURE || `https://${reply.request.headers.host}` === this.config.PHONE_URL;
+    reply.setCookie(COOKIE, token, { path: '/', httpOnly: true, sameSite: 'strict', secure, maxAge: MAX_AGE_S });
   }
 }
 

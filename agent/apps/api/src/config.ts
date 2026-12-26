@@ -18,6 +18,8 @@ const schema = z.object({
   PUBLIC_PORT: z.coerce.number().int().min(1).max(65535).optional(),
   /** Extra browser origins, comma separated (the Next.js dev server uses this). */
   EXTRA_ORIGINS: z.string().default(''),
+  /** The PC's private Tailscale address, set by phone-on.bat. */
+  PHONE_URL: z.string().regex(/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+\.ts\.net$/, 'must look like https://pc.example.ts.net').optional(),
   /** Must be 1 to listen on anything but loopback. Set only inside a container. */
   ALLOW_NON_LOOPBACK: bool,
   /** Set to 1 when served over HTTPS. */
@@ -47,5 +49,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const origins = new Set<string>();
   for (const p of ports) for (const h of ['localhost', '127.0.0.1']) origins.add(`http://${h}:${p}`);
   for (const o of EXTRA_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean)) origins.add(new URL(o).origin);
+  if (c.PHONE_URL) origins.add(c.PHONE_URL);
   return { ...c, origins, hosts: new Set([...origins].map((o) => new URL(o).host)) };
 }
