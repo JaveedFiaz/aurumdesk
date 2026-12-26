@@ -24,6 +24,7 @@ COPY --from=production-deps /app ./
 COPY --from=build /app/packages/shared/dist packages/shared/dist
 COPY --from=build /app/apps/api/dist apps/api/dist
 COPY apps/api/migrations apps/api/migrations
+COPY bridge bridge
 COPY --from=build /app/apps/web/out apps/web/out
 USER node
 CMD ["node", "apps/api/dist/server.js"]

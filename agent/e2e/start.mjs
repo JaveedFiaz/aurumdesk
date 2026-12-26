@@ -1,5 +1,7 @@
 // Starts the built agent on port 4100 with an empty database, for the browser test.
 import { spawn } from 'node:child_process';
+import { createHmac } from 'node:crypto';
+import { mkdirSync, rmSync } from 'node:fs';
 import pg from 'pg';
 import { startFakeMarket } from './fake-market.mjs';
 import { startFakeTelegram } from './fake-telegram.mjs';
@@ -18,8 +20,13 @@ const env = {
   REDIS_URL: process.env.TEST_REDIS_URL ?? 'redis://127.0.0.1:56379',
   ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
 };
+// The real program for the owner's PC, with a stand-in for MetaTrader 5. It waits until the test writes a price.
+mkdirSync('test-results', { recursive: true });
+const PRICES = 'test-results/prices.json';
+rmSync(PRICES, { force: true });
+const bridge = spawn('python3', ['bridge/exness_prices.py'], { stdio: 'inherit', env: { ...process.env, PYTHONPATH: 'e2e/fake-mt5', PYTHONDONTWRITEBYTECODE: '1', FAKE_MT5_PRICES: PRICES, AURUM_URL: 'http://127.0.0.1:4100', AURUM_TOKEN: createHmac('sha256', Buffer.alloc(32, 7)).update('exness-price-link').digest('hex') } });
 const children = ['server', 'worker'].map((n) => spawn(process.execPath, [`apps/api/dist/${n}.js`], { env, stdio: 'inherit' }));
-const stop = () => { children.forEach((c) => c.kill()); telegram.close(); market.close(); };
+const stop = () => { children.forEach((c) => c.kill()); bridge.kill(); telegram.close(); market.close(); };
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);
 children.forEach((c) => c.on('exit', (code) => { stop(); process.exitCode ||= code ?? 0; }));

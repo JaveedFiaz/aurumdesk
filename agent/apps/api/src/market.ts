@@ -51,7 +51,7 @@ export class MarketFeed {
         const before = old?.markets.find((x) => x.id === m.id)?.candles.filter((k) => k[0] < next[0]![0]) ?? [];
         return { ...m, candles: [...before, ...next].slice(-KEEP) };
       }));
-      h.view = { interval, markets };
+      h.view = { source: 'BINANCE', interval, markets };
       h.at = Date.now();
       if (!old) h.fullAt = started;
       return h.view;

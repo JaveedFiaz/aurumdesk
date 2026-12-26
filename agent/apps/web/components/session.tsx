@@ -1,5 +1,5 @@
 'use client';
-import type { Overview, RealtimeEvent, SessionUser, SystemSettings } from '@agent/shared';
+import type { LiveFigures, Overview, RealtimeEvent, SessionUser, SystemSettings } from '@agent/shared';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, ApiError, errorText } from '../lib/api';
 import { SignIn } from './sign-in';
@@ -10,6 +10,8 @@ interface Agent {
   /** Set while the figures on screen may be out of date. */
   problem: string | null;
   live: boolean;
+  /** Price and result of each open trade, about once a second. Empty while nothing arrives. */
+  figures: LiveFigures['positions'];
   applySettings: (s: SystemSettings) => void;
   signOut: () => Promise<void>;
   onEvent: (fn: (e: RealtimeEvent) => void) => () => void;
@@ -25,7 +27,7 @@ function calm(fn: () => void) {
 }
 
 /** Loads data, keeps it current while the page is open, and keeps showing the last good copy on errors. */
-export function useLive<T>(path: string, topic: 'signals' | 'sources' = 'signals') {
+export function useLive<T>(path: string, topic: 'signals' | 'sources' | 'trades' = 'signals') {
   const { onEvent, live } = useAgent();
   const [state, setState] = useState<{ path: string; data: T | null; error: string }>({ path, data: null, error: '' });
   const latest = useRef(0);
@@ -88,6 +90,7 @@ function Connected({ user, onSignedOut, children }: { user: SessionUser; onSigne
   const [overview, setOverview] = useState<Overview | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [live, setLive] = useState(false);
+  const [figures, setFigures] = useState<LiveFigures['positions']>({});
   const listeners = useRef(new Set<(e: RealtimeEvent) => void>());
 
   const applySettings = useCallback((settings: SystemSettings) => {
@@ -98,7 +101,7 @@ function Connected({ user, onSignedOut, children }: { user: SessionUser; onSigne
   useEffect(() => {
     let stopped = false;
     let socket: WebSocket | undefined;
-    let retry: ReturnType<typeof setTimeout>;
+    let retry: ReturnType<typeof setTimeout>, quiet: ReturnType<typeof setTimeout>;
 
     const refresh = async () => {
       try {
@@ -120,7 +123,13 @@ function Connected({ user, onSignedOut, children }: { user: SessionUser; onSigne
       socket.onmessage = (m) => {
         const event = JSON.parse(m.data) as RealtimeEvent;
         if (event.type === 'settings') applySettings(event.payload);
-        else if (event.type === 'signals' || event.type === 'sources') again.call();
+        else if (event.type === 'signals' || event.type === 'sources' || event.type === 'trades') again.call();
+        else if (event.type === 'figures') {
+          setFigures(event.payload.positions);
+          setOverview((o) => o && { ...o, account: event.payload.account });
+          clearTimeout(quiet);
+          quiet = setTimeout(() => setFigures({}), 15_000);
+        }
         else if (event.type === 'log') setOverview((o) => (o && !o.recent.some((r) => r.id === event.payload.id) ? { ...o, recent: [event.payload, ...o.recent].slice(0, 12) } : o));
         listeners.current.forEach((fn) => fn(event));
       };
@@ -134,7 +143,7 @@ function Connected({ user, onSignedOut, children }: { user: SessionUser; onSigne
     void refresh();
     connect();
     const poll = setInterval(refresh, 10_000);
-    return () => { stopped = true; again.cancel(); clearInterval(poll); clearTimeout(retry); socket?.close(); };
+    return () => { stopped = true; again.cancel(); clearInterval(poll); clearTimeout(retry); clearTimeout(quiet); socket?.close(); };
   }, [applySettings, onSignedOut]);
 
   const onEvent = useCallback((fn: (e: RealtimeEvent) => void) => {
@@ -145,5 +154,5 @@ function Connected({ user, onSignedOut, children }: { user: SessionUser; onSigne
     try { await api('POST', '/auth/logout'); onSignedOut(); } catch (e) { setProblem(errorText(e)); }
   }, [onSignedOut]);
 
-  return <Ctx.Provider value={{ user, overview, problem, live, applySettings, signOut, onEvent }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ user, overview, problem, live, figures, applySettings, signOut, onEvent }}>{children}</Ctx.Provider>;
 }

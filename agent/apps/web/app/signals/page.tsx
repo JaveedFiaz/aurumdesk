@@ -140,6 +140,12 @@ function changes(e: SignalEvent): string {
   return (Object.keys(a) as (keyof typeof a)[]).filter((k) => a[k] !== b[k]).map((k) => `${k} ${a[k]} → ${b[k]}`).join('; ');
 }
 
+function ReplayButton({ id }: { id: string }) {
+  const [text, setText] = useState('');
+  const run = async () => { setText('Please wait…'); try { await api('POST', '/replays', { signalId: id, at: null }); setText('Started. The result appears in Trade history.'); } catch (e) { setText(errorText(e)); } };
+  return <p><button className="btn" onClick={run}>Replay on past prices</button> <span role="status" className="text-dim">{text}</span></p>;
+}
+
 function Detail({ s }: { s: Signal }) {
   const { data, error } = useLive<{ events: SignalEvent[] }>(`/signals/${s.id}/history`);
   return (
@@ -148,7 +154,8 @@ function Detail({ s }: { s: Signal }) {
         <Quote text={s.text} />
         {s.pictureOf && <Picture of={s.pictureOf} />}
         {s.reasons.length > 0 && <Reasons reasons={s.reasons} />}
-        <p className="text-dim">{s.channel && `From ${s.channel}. `}Read by {s.extractor}.{s.timeframe && ` Timeframe ${s.timeframe}.`}{s.expiresAt && ` Valid until ${time(s.expiresAt)}.`}{['PENDING', 'APPROVED'].includes(s.status) && ' Not executed: paper trading arrives in Phase 7.'}</p>
+        <p className="text-dim">{s.channel && `From ${s.channel}. `}Read by {s.extractor}.{s.timeframe && ` Timeframe ${s.timeframe}.`}{s.expiresAt && ` Valid until ${time(s.expiresAt)}.`}{['PENDING', 'APPROVED'].includes(s.status) && ' Waiting to be paper traded.'}</p>
+        {s.instrument && s.direction && <ReplayButton id={s.id} />}
       </div>
       <div>
         <h3 className="font-semibold">History</h3>

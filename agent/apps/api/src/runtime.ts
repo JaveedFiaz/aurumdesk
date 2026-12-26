@@ -18,14 +18,17 @@ export async function migrateWhenReady(db: Db, attempts = 30): Promise<void> {
   }
 }
 
-/** Runs `close` once on Ctrl+C or container stop, with a hard limit so shutdown cannot hang. */
+const closers: (() => Promise<void>)[] = [];
+/** Runs every `close` once on Ctrl+C or container stop, with a hard limit so shutdown cannot hang. */
 export function onShutdown(close: () => Promise<void>): void {
+  closers.push(close);
+  if (closers.length > 1) return;
   let closing = false;
   const stop = () => {
     if (closing) return;
     closing = true;
     setTimeout(() => process.exit(1), 8000).unref();
-    close().then(() => process.exit(0), (e) => { console.error(e); process.exit(1); });
+    Promise.all(closers.map((c) => c())).then(() => process.exit(0), (e) => { console.error(e); process.exit(1); });
   };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);

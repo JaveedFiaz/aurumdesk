@@ -83,6 +83,8 @@ export interface Signal extends SignalLevels {
   timeframe: string | null;
   confidence: number;
   status: SignalStatus;
+  /** A candle must close beyond the entry first. The trade opens when the price comes back to it. */
+  retest: boolean;
   reasons: Reason[];
   signalledAt: string;
   expiresAt: string | null;

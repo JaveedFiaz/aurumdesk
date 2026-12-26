@@ -33,15 +33,8 @@ export async function getSettings(q: Queryable): Promise<SystemSettings> {
   return toSettings(rows[0]);
 }
 
-const NOT_AVAILABLE = 'There is no execution engine yet: trading needs paper trading (Phase 7).';
-
 export class SettingsService {
-  constructor(
-    private readonly db: Db,
-    private readonly bus: Bus,
-    /** False until a tested execution engine exists. */
-    private readonly executionAvailable: boolean,
-  ) {}
+  constructor(private readonly db: Db, private readonly bus: Bus) {}
 
   /** Locks the row, applies the change and its audit record together, then announces both. */
   private async change(fn: (current: SystemSettings) => { next: SystemSettings; audit: AuditInput } | null): Promise<SystemSettings> {
@@ -67,9 +60,9 @@ export class SettingsService {
   setMode(mode: TradingMode, actorId: string) {
     return this.change((s) => {
       if (s.mode === mode) return null;
-      if (mode === 'DEMO_AUTO' && !this.executionAvailable) throw new HttpError(409, NOT_AVAILABLE);
       return {
-        next: { ...s, mode },
+        // Either way new trading starts switched off: turning it on is a separate, deliberate step.
+        next: { ...s, mode, controls: { ...s.controls, newTradingEnabled: false } },
         audit: { category: 'SETTINGS', event: 'MODE_CHANGED', message: `Trading mode changed from ${s.mode} to ${mode}`, actorId, data: { from: s.mode, to: mode } },
       };
     });
@@ -96,9 +89,9 @@ export class SettingsService {
   setNewTrading(enabled: boolean, actorId: string) {
     return this.change((s) => {
       if (s.controls.newTradingEnabled === enabled) return null;
+      if (enabled && s.mode === 'MONITORING') throw new HttpError(409, 'Choose "Demo auto trading" in Settings first. "Monitoring only" never places a trade.');
       if (enabled && s.controls.emergencyStop) throw new HttpError(409, 'Release the emergency stop before enabling new trading.');
       if (enabled && s.controls.dailyLockUntil) throw new HttpError(409, 'New trading is locked after the daily loss limit. Unlock it in Risk management first.');
-      if (enabled && !this.executionAvailable) throw new HttpError(409, NOT_AVAILABLE);
       return {
         next: { ...s, controls: { ...s.controls, newTradingEnabled: enabled } },
         audit: { level: 'WARN', category: 'CONTROL', event: enabled ? 'NEW_TRADING_ENABLED' : 'NEW_TRADING_DISABLED', message: `New trading ${enabled ? 'enabled' : 'disabled'}`, actorId },

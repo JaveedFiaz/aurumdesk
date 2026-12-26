@@ -8,8 +8,8 @@ const AXIS = 82, FOOT = 24, STEP = 9.5;
 const average = (values: number[], n: number) => { let e = values[0]!; return values.map((v) => (e += (v - e) * (2 / (n + 1)))); };
 
 /** Moving candles with the agent's signals and recorded trades drawn on them. */
-export function LiveChart({ market: m, interval, onInterval, signals, trades, error }: {
-  market: Market | null; interval: MarketInterval; onInterval: (i: MarketInterval) => void; signals: Signal[]; trades: Position[]; error: string;
+export function LiveChart({ market: m, interval, onInterval, source, signals, trades, error }: {
+  market: Market | null; interval: MarketInterval; onInterval: (i: MarketInterval) => void; source: 'EXNESS' | 'BINANCE' | null; signals: Signal[]; trades: Position[]; error: string;
 }) {
   const view = useRef({ key: '', lo: 0, hi: 0, price: 0, open: 0, slide: 0 });
   const draw = useCallback(({ c, w, h, t, dt }: Frame) => {
@@ -86,7 +86,7 @@ export function LiveChart({ market: m, interval, onInterval, signals, trades, er
       <div className="relative min-h-[21rem] flex-1 lg:min-h-[27rem]">
         {m ? <Canvas draw={draw} label={`${m.name} candles, ${interval}. Price ${priceText(last(m))}.`} className="absolute inset-0 size-full" /> : !error && <p className="empty">Loading prices…</p>}
       </div>
-      <p className="border-t border-line px-4 py-2 text-xs text-dim">Public Binance prices, updated every 2 seconds. {m && !m.exact ? 'PAXG is a token backed by gold, so it differs a little from OANDA and Exness gold.' : 'Exness prices can differ slightly.'}</p>
+      <p className="border-t border-line px-4 py-2 text-xs text-dim">{source === 'EXNESS' ? 'Live from your Exness demo account. Open paper trades are drawn on the candles.' : 'Public Binance prices until your Exness prices are connected, updated every 2 seconds. '}{source === 'EXNESS' ? '' : m && !m.exact ? 'PAXG is a token backed by gold, so it differs a little from OANDA and Exness gold.' : 'Exness prices can differ slightly.'}</p>
     </section>
   );
 }

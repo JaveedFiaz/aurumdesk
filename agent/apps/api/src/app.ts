@@ -17,15 +17,20 @@ import { signalRoutes } from './routes/signals.js';
 import { sourceRoutes } from './routes/sources.js';
 import { telegramAccountRoutes } from './routes/telegram-account.js';
 import { systemRoutes } from './routes/system.js';
+import { ExnessPrices, isLinkToken } from './exness/link.js';
 import { MarketFeed } from './market.js';
+import { PaperEngine } from './paper/engine.js';
+import { Replays } from './paper/replay.js';
+import { RiskEngine } from './risk/engine.js';
+import { LINK_PATH, tradingRoutes } from './routes/trading.js';
 import { SettingsService } from './settings.js';
 import { SignalEngine } from './signals/engine.js';
 import type { OpenAccount } from './telegram/account.js';
 import { inlineScriptHashes } from './web.js';
 
-export interface AppDeps { config: Config; db: Db; bus: Bus; executionAvailable?: boolean; logger?: boolean; wake?: () => void; aiBaseUrl?: string; openAccount?: OpenAccount }
+export interface AppDeps { config: Config; db: Db; bus: Bus; logger?: boolean; wake?: () => void; aiBaseUrl?: string; openAccount?: OpenAccount }
 
-export async function buildApp({ config, db, bus, executionAvailable = false, logger = false, wake = () => {}, aiBaseUrl, openAccount }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({ config, db, bus, logger = false, wake = () => {}, aiBaseUrl, openAccount }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({ logger: logger && { level: 'warn', redact: ['req.headers.cookie', 'req.headers.authorization'] }, bodyLimit: 256 * 1024 });
   const auth = new Auth(db, config);
   app.decorateRequest('user', null);
@@ -49,7 +54,7 @@ export async function buildApp({ config, db, bus, executionAvailable = false, lo
     return reply.code(500).send({ error: 'The server could not complete this. See System Logs.' });
   });
 
-  const phone = config.PHONE_URL && new URL(config.PHONE_URL).host;
+  const phone = config.PHONE_URL && new URL(config.PHONE_URL).host, hosted = config.PUBLIC_URL && new URL(config.PUBLIC_URL).host;
   await app.register(helmet, {
     contentSecurityPolicy: {
       useDefaults: false,
@@ -59,7 +64,7 @@ export async function buildApp({ config, db, bus, executionAvailable = false, lo
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:'],
         // Written out for the live connection, because older iPhones do not count it as 'self'.
-        connectSrc: ["'self'", ...(phone ? [`wss://${phone}`] : [])],
+        connectSrc: ["'self'", ...[phone, hosted].filter(Boolean).map((h) => `wss://${h}`)],
         // The price chart. It runs in its own frame and cannot reach this page.
         frameSrc: ['https://www.tradingview-widget.com'],
         objectSrc: ["'none'"],
@@ -77,11 +82,17 @@ export async function buildApp({ config, db, bus, executionAvailable = false, lo
 
   app.addHook('onRequest', async (req) => {
     // Unknown Host: DNS rebinding. Unknown Origin on a change or socket: cross-site request.
-    if (!config.hosts.has(req.headers.host ?? '')) throw new HttpError(403, 'Unknown host.');
+    // A hosting service checks the health address by a name of its own. It answers only whether the agent runs.
+    if (!(hosted && req.url === '/api/health') && !config.hosts.has(req.headers.host ?? '')) throw new HttpError(403, 'Unknown host.');
     // Tailscale marks requests that came from the public internet ("Funnel") and removes this header from anyone else's.
     // The agent is never public, whatever address such a request claims to be for.
     if (req.headers['tailscale-funnel-request'] !== undefined) throw new HttpError(403, 'The agent cannot be opened from the public internet.');
     if (phone && req.headers.host === phone && !req.headers['tailscale-user-login']) throw new HttpError(403, 'Only your own devices can open the agent.');
+    if (req.url === LINK_PATH) {
+      // The price link is a program on this PC, not a browser: it has a token, and never an Origin or the phone's address.
+      if (req.headers.origin !== undefined || req.headers.host === phone || !isLinkToken(req.headers.authorization, config)) throw new HttpError(401, 'This address is only for the Exness price link.');
+      return;
+    }
     const isSocket = req.headers.upgrade?.toLowerCase() === 'websocket';
     if ((isSocket || !['GET', 'HEAD'].includes(req.method)) && !config.origins.has(req.headers.origin ?? '')) {
       throw new HttpError(403, 'Request from an unknown origin.');
@@ -94,7 +105,12 @@ export async function buildApp({ config, db, bus, executionAvailable = false, lo
 
   authRoutes(app, auth);
   const engine = new SignalEngine(db, bus);
-  systemRoutes(app, { phoneUrl: config.PHONE_URL ?? null, engine, market: new MarketFeed(config.MARKET_DATA_URL), db, bus, settings: new SettingsService(db, bus, executionAvailable) });
+  const settings = new SettingsService(db, bus), exness = new ExnessPrices(db, bus), replays = new Replays(db, bus);
+  // Paper trading runs here, where the prices arrive. No prices, no trading.
+  const paper = new PaperEngine(db, bus, engine, new RiskEngine(db, settings), (symbol, length) => exness.candles(symbol, length));
+  exness.use(paper, replays);
+  systemRoutes(app, { phoneUrl: config.PHONE_URL ?? null, hosted: !!config.PUBLIC_URL, engine, market: new MarketFeed(config.MARKET_DATA_URL), exness, db, bus, settings });
+  tradingRoutes(app, { config, db, paper, exness, replays });
   signalRoutes(app, { config, db, bus, engine, wake, aiBaseUrl });
   sourceRoutes(app, { config, db, bus });
   telegramAccountRoutes(app, { config, db, bus, openAccount });

@@ -9,6 +9,7 @@ import { TextReader } from '../chart/ocr.js';
 import { pictureType } from '../chart/read.js';
 import type { AiOptions } from './ai.js';
 import { extract, extractPicture, type Extraction } from './extract.js';
+import { actionsOf } from '../paper/sim.js';
 import { mentionsTrading } from './rules.js';
 import { findSignals, levelsOf, loadPicture, OPEN, type StoredSignal } from './store.js';
 import { dedupeKey, expiryOf, LIMIT_CODES, limitReasons, statusFor, validate } from './validate.js';
@@ -21,6 +22,8 @@ const COMPLETION_MINUTES = 10;
 const UPDATE_DAYS = 7;
 const MAX_ATTEMPTS = 5;
 const PICTURE_ATTEMPTS = 3;
+/** "cc" is the channel's way to write candle close. */
+const RETEST = /\bre-?test|\bcc\b|\bcandle\s+(?:close|closing|closes)\b/i;
 
 /** An attachment. Pictures are read; speech is kept for later. */
 export interface Media {
@@ -53,14 +56,14 @@ export interface Incoming {
 }
 
 interface SourceEvent { id: string; source: Source; channel_id: string; external_id: string; revision: number; body: string | null; raw: Pick<Incoming, 'replyTo' | 'channel' | 'media' | 'doubts'>; occurred_at: Date }
-interface Context { tx: Queryable; source: SourceEvent; risk: RiskConfig; logs: AuditInput[]; extractor: string; chart?: ChartReading }
+interface Context { tx: Queryable; source: SourceEvent; risk: RiskConfig; logs: AuditInput[]; extractor: string; chart?: ChartReading; actorId?: string }
 
 /** Gets a picture from its source. Throws a readable reason when that fails, with `temporary` set when it is worth trying again. */
 export type FetchPicture = (source: Source, media: Media, channelId: string) => Promise<Buffer>;
 
 const describe = (s: SignalLevels) => `${s.direction ?? 'Unclear'} ${s.instrument ?? 'unknown instrument'}`;
 const confirm = (code: string, message: string): Reason => ({ level: 'CONFIRM', code, message });
-const lockSignals = (tx: Queryable) => tx.query("SELECT pg_advisory_xact_lock(hashtext('aurumdesk-agent:signals'))");
+export const lockSignals = (tx: Queryable) => tx.query("SELECT pg_advisory_xact_lock(hashtext('aurumdesk-agent:signals'))");
 
 export class SignalEngine {
   private readonly attempts = new Map<string, number>();
@@ -212,7 +215,7 @@ export class SignalEngine {
   // ---- New trades -------------------------------------------------------
 
   private async newTrade(c: Context, e: ExtractedEvent): Promise<void> {
-    const levels = levelsFrom(e);
+    const levels = planned(c, e, levelsFrom(e));
     const reasons = validate(levels, { risk: c.risk, ambiguities: e.ambiguities, confidence: e.extraction_confidence });
     reasons.push(...mediaNote(c));
     reasons.push(...await this.compare(c, levels));
@@ -225,10 +228,10 @@ export class SignalEngine {
     // PostgreSQL requires max >= min, which the readers guarantee.
     const { rows } = await c.tx.query<{ id: string }>(
       `INSERT INTO signals (source_event_id, source, instrument, direction, entry_type, entry_min, entry_max, stop_loss, take_profit, timeframe,
-         confidence, status, status_reasons, extraction, dedupe_key, signalled_at, expires_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
+         confidence, status, status_reasons, extraction, dedupe_key, signalled_at, expires_at, retest)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
       [c.source.id, c.source.source, levels.instrument, levels.direction, levels.entryType, levels.entryMin, levels.entryMax, levels.stopLoss, levels.takeProfit,
-        e.timeframe, e.extraction_confidence, status, JSON.stringify(reasons), { extractor: c.extractor, event: e }, dedupeKey(levels), c.source.occurred_at, expires]);
+        e.timeframe, e.extraction_confidence, status, JSON.stringify(reasons), { extractor: c.extractor, event: e }, dedupeKey(levels), c.source.occurred_at, expires, needsRetest(c, e)]);
     const id = rows[0]!.id;
     await this.record(c, id, 'NEW_TRADE', { levels, status, reasons });
     if (status === 'NEEDS_APPROVAL') await this.ask(c, id, reasons, e);
@@ -313,7 +316,7 @@ export class SignalEngine {
 
   private async applyUpdate(c: Context, s: StoredSignal, e: ExtractedEvent): Promise<void> {
     c.logs.push({ category: 'SIGNAL', event: 'SIGNAL_UPDATED', message: `${updateText(e)}: applied to ${describe(s)}`, data: { signalId: s.id } });
-    if (e.event_type === 'CANCEL_SIGNAL' || (e.event_type === 'CLOSE_TRADE' && s.status !== 'EXECUTED')) {
+    if (s.status !== 'EXECUTED' && (e.event_type === 'CANCEL_SIGNAL' || e.event_type === 'CLOSE_TRADE')) {
       const status = e.event_type === 'CANCEL_SIGNAL' ? 'CANCELLED' : 'CLOSED';
       return this.change(c, s, levelsOf(s), status, s.reasons, e.event_type, e);
     }
@@ -321,7 +324,10 @@ export class SignalEngine {
     if (e.entry) Object.assign(levels, { entryMin: e.entry.min, entryMax: e.entry.max });
     if (e.stop_loss !== null) levels.stopLoss = e.stop_loss;
     if (e.take_profit.length) levels.takeProfit = e.take_profit;
-    // Acting on the open position itself is the paper and broker engines' job (Phases 7 and 8).
+    if (s.status === 'EXECUTED') {
+      // The signal keeps a record. The engine that holds the trade carries it out, or says why not.
+      for (const a of actionsOf(e)) await c.tx.query('INSERT INTO trade_actions (signal_id, action, actor_id) VALUES ($1,$2,$3)', [s.id, a, c.actorId ?? null]);
+    }
     if (s.status === 'EXECUTED') return this.change(c, s, levels, 'EXECUTED', s.reasons, e.event_type, e);
 
     const reasons = validate(levels, { risk: c.risk, ambiguities: s.event.ambiguities, confidence: s.confidence });
@@ -352,8 +358,8 @@ export class SignalEngine {
     if (earlier.length === 1 && trades.length === 1 && events.length === 1 && only.status !== 'EXECUTED' && e) {
       if (eventKey(e) === eventKey(only.event)) return true; // Only the wording changed.
       // Only what the edit changed. Later messages may have moved the stop since, and that must stand.
-      const levels = levelsFrom(e);
-      const before = levelsFrom(only.event);
+      const levels = planned(c, e, levelsFrom(e));
+      const before = planned(c, only.event, levelsFrom(only.event));
       const now = levelsOf(only);
       if (same(levels.stopLoss, before.stopLoss)) levels.stopLoss = now.stopLoss;
       if (same(levels.takeProfit, before.takeProfit)) levels.takeProfit = now.takeProfit;
@@ -363,7 +369,7 @@ export class SignalEngine {
       if (dedupeKey(levels) === dedupeKey(only) && !e.ambiguities.length) return true;
       const reasons = validate(levels, { risk: c.risk, ambiguities: e.ambiguities, confidence: e.extraction_confidence });
       reasons.push(...await this.compare(c, levels, only.id), ...only.reasons.filter((r) => r.code === 'moved_on'), ...mediaNote(c));
-      await c.tx.query('UPDATE signals SET extraction = $2, confidence = $3 WHERE id = $1', [only.id, { extractor: c.extractor, event: e }, e.extraction_confidence]);
+      await c.tx.query('UPDATE signals SET extraction = $2, confidence = $3, retest = $4 WHERE id = $1', [only.id, { extractor: c.extractor, event: e }, e.extraction_confidence, needsRetest(c, e)]);
       await this.change(c, only, levels, statusFor(reasons), reasons, 'STATUS_CHANGE', e, 'edited');
       this.report(c, { ...levels, id: only.id }, statusFor(reasons), reasons);
       return true;
@@ -452,7 +458,7 @@ export class SignalEngine {
       if (!a) throw new HttpError(404, 'This request does not exist.');
       if (a.decision) throw new HttpError(409, 'This was already decided.');
       const source = (await tx.query<SourceEvent>('SELECT * FROM source_events WHERE id = $1', [a.source_event_id])).rows[0]!;
-      const c: Context = { tx, source, risk: (await getSettings(tx)).risk, logs: [], extractor: 'user' };
+      const c: Context = { tx, source, risk: (await getSettings(tx)).risk, logs: [], extractor: 'user', actorId };
       const edited = await fn(c, a);
       await tx.query('UPDATE approvals SET decision=$2, decided_by=$3, decided_at=now(), edited=$4 WHERE id=$1', [id, decision, actorId, edited]);
       const written = [];
@@ -503,6 +509,29 @@ export class SignalEngine {
     this.bus.publish({ type: 'signals' });
   }
 
+  // ---- For the engine that trades ----------------------------------------
+
+  /** Records what became of a signal's trade. Call it in the transaction that changes the trade, after taking `lockSignals`. */
+  async settle(tx: Queryable, id: string, status: 'EXECUTED' | 'CLOSED' | 'EXPIRED' | 'NEEDS_APPROVAL', why: string, reasons: Reason[] = []): Promise<void> {
+    const s = (await findSignals(tx, 's.id = $1', [id]))[0]!;
+    const c = { tx, source: { id: null } as unknown as SourceEvent, risk: null as unknown as RiskConfig, logs: [], extractor: '' };
+    await this.change(c, s, levelsOf(s), status, [...s.reasons.filter((r) => !reasons.some((n) => n.code === r.code)), ...reasons], 'STATUS_CHANGE', undefined, why);
+  }
+
+  /** The owner withdraws a signal that is waiting for its price. */
+  async withdraw(id: string, actorId: string): Promise<void> {
+    const entry = await transaction(this.db, async (tx) => {
+      await lockSignals(tx);
+      const s = (await findSignals(tx, 's.id = $1', [id]))[0];
+      if (!s || !['PENDING', 'APPROVED'].includes(s.status)) throw new HttpError(409, 'This order is no longer waiting.');
+      const c = { tx, source: { id: null } as unknown as SourceEvent, risk: null as unknown as RiskConfig, logs: [], extractor: '' };
+      await this.change(c, s, levelsOf(s), 'CANCELLED', s.reasons, 'STATUS_CHANGE', undefined, 'withdrawn');
+      return writeAudit(tx, { category: 'SIGNAL', event: 'SIGNAL_WITHDRAWN', message: `${describe(s)}: waiting order cancelled`, actorId, data: { signalId: id } });
+    });
+    this.bus.publish({ type: 'log', payload: entry });
+    this.bus.publish({ type: 'signals' });
+  }
+
   // ---- Shared -----------------------------------------------------------
 
   /** The only way a signal changes: new state, permanent event and approval request move together. */
@@ -540,6 +569,10 @@ const levelsFrom = (e: ExtractedEvent): SignalLevels => ({
   instrument: e.instrument, direction: e.direction, entryType: e.entry?.type ?? null, entryMin: e.entry?.min ?? null,
   entryMax: e.entry?.max ?? null, stopLoss: e.stop_loss, takeProfit: e.take_profit,
 });
+const needsRetest = (c: Context, e: ExtractedEvent) => RETEST.test([c.source.body ?? '', ...e.ambiguities].join('\n'));
+/** "Buy above 4328, cc needed" waits at its level. It is not an order to enter now, whatever the level's distance. */
+const planned = (c: Context, e: ExtractedEvent, l: SignalLevels): SignalLevels =>
+  l.entryType === 'MARKET' && l.entryMin !== null && needsRetest(c, e) && !/\b(?:now|instant(?:ly)?|immediately|cmp)\b/i.test(c.source.body ?? '') ? { ...l, entryType: 'STOP' } : l;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 /** Equal for two readings that say the same thing. Field order is fixed because the database does not keep it. */
 const eventKey = (e: ExtractedEvent) => JSON.stringify([e.event_type, dedupeKey(levelsFrom(e)), e.stop_to_breakeven, e.target_reached, e.close_percent, e.ambiguities]);
@@ -556,7 +589,8 @@ async function savePicture(q: Queryable, id: string, bytes: Buffer): Promise<voi
 /** Moving a stop further away raises the risk of the trade, so it is never automatic. */
 function riskDoubts(s: Signal, e: ExtractedEvent): Reason[] {
   if (e.event_type === 'CANCEL_SIGNAL' && s.status === 'EXECUTED') return [confirm('already_open', 'This trade is already open, so cancelling it means closing it.')];
-  if (e.stop_loss === null || s.stopLoss === null || !s.direction) return [];
+  // An open trade has its own stop, and the engine that holds it never moves that further away.
+  if (s.status === 'EXECUTED' || e.stop_loss === null || s.stopLoss === null || !s.direction) return [];
   const wider = s.direction === 'BUY' ? e.stop_loss < s.stopLoss : e.stop_loss > s.stopLoss;
   return wider ? [confirm('stop_wider', `This moves the stop loss further away, from ${s.stopLoss} to ${e.stop_loss}.`)] : [];
 }

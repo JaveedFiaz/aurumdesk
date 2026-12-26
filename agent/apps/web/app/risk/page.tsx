@@ -54,7 +54,7 @@ export default function RiskPage() {
   return (
     <>
       <h1 className="page-title">Risk management</h1>
-      <p className="mt-1 max-w-prose text-dim">Your stop distances, signal lifetimes and blocked instruments apply to every signal now. The other limits are checked before each trade, once trading exists. A signal without a stop loss, or a duplicate, is always rejected.</p>
+      <p className="mt-1 max-w-prose text-dim">Your stop distances, signal lifetimes and blocked instruments apply to every signal now. The other limits are checked before each trade. A signal without a stop loss, or a duplicate, is always rejected.</p>
       {locked && <Locked until={locked} />}
       <div className="mt-5 grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_23rem]">
       {/* Remounts when limits change elsewhere, so the form never shows old values. */}

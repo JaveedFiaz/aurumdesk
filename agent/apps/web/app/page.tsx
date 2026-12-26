@@ -22,11 +22,11 @@ export default function OverviewPage() {
   const { account: a, trades, components, recent, settings, signals: counts } = useAgent().overview!;
   const [marketId, setMarketId] = useState('BTC');
   const [interval, setInterval] = useState<MarketInterval>('1m');
-  const { markets, error } = useMarkets(interval);
+  const { markets, source, error } = useMarkets(interval);
   const { data, error: signalError } = useLive<{ signals: Signal[] }>('/signals?limit=7');
   const signals = data?.signals ?? null;
   const open = usePositions('open').data?.positions, closed = usePositions('closed').data?.positions;
-  const market = markets?.find((m) => m.id === marketId) ?? null;
+  const market = markets?.find((m) => m.id === marketId) ?? markets?.[0] ?? null;
 
   // The wheel steps through the latest decisions. A new signal, or a click, comes first.
   const [picked, setPicked] = useState<{ id: string; newest: string } | null>(null);
@@ -40,7 +40,7 @@ export default function OverviewPage() {
   }, [playing, signals, shown?.id, newest]);
 
   const mine = useMemo(() => (signals ?? []).filter((s) => s.direction && s.instrument === market?.instrument), [signals, market?.instrument]);
-  const ours = useMemo(() => [...(open ?? []), ...(closed ?? [])].filter((p) => p.symbol.replace(/[^A-Z].*$/, '') === market?.instrument), [open, closed, market?.instrument]);
+  const ours = useMemo(() => [...(open ?? []), ...(closed ?? [])].filter((p) => p.name === market?.instrument), [open, closed, market?.instrument]);
   const none = a.environment === null ? 'No account connected' : a.environment === 'PAPER' ? 'Paper account' : 'Exness demo account';
   const money = (n: number | null, sign = false) => (n === null ? <NoData /> : <Count value={n} format={(v) => amount(v, a.currency, sign)} />);
   return (
@@ -64,15 +64,16 @@ export default function OverviewPage() {
         <div className="grid content-start gap-3"><Markets markets={markets} selected={marketId} onSelect={setMarketId} error={error} /><Race markets={markets} /></div>
       </div>
 
-      <div className="mt-3 grid gap-3 xl:grid-cols-2">
-        <MarketChart />
-        <LiveChart market={market} interval={interval} onInterval={setInterval} signals={mine} trades={ours} error={error} />
+      {/* The public chart only stands in while Exness prices are missing. */}
+      <div className={`mt-3 grid gap-3 ${source === 'BINANCE' ? 'xl:grid-cols-2' : ''}`}>
+        {source === 'BINANCE' && <MarketChart />}
+        <LiveChart market={market} interval={interval} onInterval={setInterval} source={source} signals={mine} trades={ours} error={error} />
       </div>
 
       <div className="mt-3 grid gap-3 lg:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1.1fr)]">
         <Verdict signal={shown} />
         <Journal signals={signals} shown={shown} onShow={(id) => { setPicked({ id, newest }); setPlaying(false); }} playing={playing} onPlay={() => setPlaying(!playing)} error={signalError} />
-        <Panel title="Performance" href="/history/" className="lg:col-span-2 xl:col-span-1"><Performance trades={trades} /><div className="border-t border-line"><PositionTable state="open" limit={3} /></div></Panel>
+        <Panel title="Performance" href="/history/" className="lg:col-span-2 xl:col-span-1"><Performance /><div className="border-t border-line"><PositionTable state="open" limit={3} /></div></Panel>
       </div>
 
       <div className="mt-3 grid items-start gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.6fr)]">
@@ -113,7 +114,7 @@ const Levels = ({ s }: { s: Signal }) => (
 );
 
 function Waiting() {
-  const { user } = useAgent();
+  const { user, overview } = useAgent(), settings = overview!.settings;
   const { data, error, reload } = useLive<{ approvals: Approval[] }>('/approvals');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -146,7 +147,7 @@ function Waiting() {
               </>
             ) : <Link href="/approvals/" className="btn btn-primary flex-1">Review</Link>}
           </div>
-          {simple && <p className="text-xs text-dim md:col-span-3">Approving records your decision. No trade is placed yet.</p>}
+          {simple && <p className="text-xs text-dim md:col-span-3">{settings.controls.newTradingEnabled ? 'After approval it is paper traded if every risk check passes.' : 'New trading is off, so approving only records your decision.'}</p>}
         </div>
       )}
     </section>

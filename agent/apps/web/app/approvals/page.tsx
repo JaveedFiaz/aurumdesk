@@ -10,7 +10,7 @@ export default function ApprovalsPage() {
   return (
     <>
       <h1 className="page-title">Approvals</h1>
-      <p className="mt-1 max-w-prose text-dim">Signals that are not clear enough to handle automatically. Approving records your decision. Nothing is traded until paper trading exists.</p>
+      <p className="mt-1 max-w-prose text-dim">Signals that are not clear enough to handle automatically. An approved signal is paper traded when new trading is on and every risk check passes.</p>
       {error && <p role="alert" className="mt-4 text-down">{error}</p>}
       {data?.approvals.length === 0 && <p className="panel empty mt-5">Nothing is waiting for you.</p>}
       <div className="mt-4 space-y-4">

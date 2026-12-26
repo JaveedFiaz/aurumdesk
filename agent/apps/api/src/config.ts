@@ -20,6 +20,10 @@ const schema = z.object({
   EXTRA_ORIGINS: z.string().default(''),
   /** The PC's private Tailscale address, set by phone-on.bat. */
   PHONE_URL: z.string().regex(/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+\.ts\.net$/, 'must look like https://pc.example.ts.net').optional(),
+  /** The https address when the agent runs on a hosting service instead of the owner's PC. */
+  PUBLIC_URL: z.string().regex(/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+$/, 'must look like https://agent.example.com').optional(),
+  /** Needed once, to create the owner account. Required with PUBLIC_URL, or the first stranger could own the agent. */
+  SETUP_CODE: z.string().min(24, 'must have at least 24 characters').optional(),
   /** Must be 1 to listen on anything but loopback. Set only inside a container. */
   ALLOW_NON_LOOPBACK: bool,
   /** Set to 1 when served over HTTPS. */
@@ -31,7 +35,7 @@ const schema = z.object({
   WEB_DIR: z.string().optional(),
 });
 
-export type Config = Omit<z.output<typeof schema>, 'EXTRA_ORIGINS' | 'PUBLIC_PORT'> & { origins: Set<string>; hosts: Set<string> };
+export type Config = Omit<z.output<typeof schema>, 'EXTRA_ORIGINS' | 'PUBLIC_PORT'> & { origins: Set<string>; hosts: Set<string>; /** Where the owner's PC reaches the agent. */ address: string };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const present = Object.fromEntries(Object.entries(env).filter(([, v]) => v !== ''));
@@ -45,10 +49,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!['127.0.0.1', '::1', 'localhost'].includes(c.HOST) && !c.ALLOW_NON_LOOPBACK) {
     throw new Error(`Refusing to listen on ${c.HOST}. The agent only listens on this computer unless ALLOW_NON_LOOPBACK=1.`);
   }
+  if (c.PUBLIC_URL) {
+    if (!c.SETUP_CODE) throw new Error('Refusing to start: PUBLIC_URL needs SETUP_CODE, so that only the owner can create the account.');
+    // Only the public address, over https.
+    return { ...c, COOKIE_SECURE: true, origins: new Set([c.PUBLIC_URL]), hosts: new Set([new URL(c.PUBLIC_URL).host]), address: c.PUBLIC_URL };
+  }
   const ports = new Set([c.PORT, PUBLIC_PORT ?? c.PORT]);
   const origins = new Set<string>();
   for (const p of ports) for (const h of ['localhost', '127.0.0.1']) origins.add(`http://${h}:${p}`);
   for (const o of EXTRA_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean)) origins.add(new URL(o).origin);
   if (c.PHONE_URL) origins.add(c.PHONE_URL);
-  return { ...c, origins, hosts: new Set([...origins].map((o) => new URL(o).host)) };
+  return { ...c, origins, hosts: new Set([...origins].map((o) => new URL(o).host)), address: `http://127.0.0.1:${PUBLIC_PORT ?? c.PORT}` };
 }

@@ -13,7 +13,7 @@ export async function api<T>(method: 'GET' | 'POST' | 'PUT', path: string, body?
       signal: AbortSignal.timeout(15_000),
     });
   } catch {
-    throw new ApiError(0, 'The agent is not responding. Check that it is running on this computer.');
+    throw new ApiError(0, 'The agent is not responding. It may still be starting, or your internet is off.');
   }
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new ApiError(res.status, data?.error ?? `The agent returned an error (${res.status}).`, data?.issues);

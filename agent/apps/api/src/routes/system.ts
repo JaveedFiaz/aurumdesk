@@ -1,4 +1,4 @@
-import { LOG_CATEGORIES, LOG_LEVELS, MARKET_INTERVALS, riskConfigSchema, type Overview, type Position } from '@agent/shared';
+import { LOG_CATEGORIES, LOG_LEVELS, MARKET_INTERVALS, riskConfigSchema, type Overview } from '@agent/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { listAudit } from '../audit.js';
@@ -6,7 +6,9 @@ import { requireRole } from '../auth.js';
 import type { Bus } from '../bus.js';
 import type { Db } from '../db/index.js';
 import { HttpError } from '../errors.js';
+import type { ExnessPrices } from '../exness/link.js';
 import type { MarketFeed } from '../market.js';
+import { CURRENT, paperFigures } from '../paper/store.js';
 import { getSettings, type SettingsService } from '../settings.js';
 import type { SignalEngine } from '../signals/engine.js';
 import { checkInfrastructure, listIntegrations } from '../status.js';
@@ -19,7 +21,7 @@ const logQuery = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(100),
 });
 
-export function systemRoutes(app: FastifyInstance, d: { db: Db; bus: Bus; settings: SettingsService; market: MarketFeed; engine: SignalEngine; phoneUrl: string | null }) {
+export function systemRoutes(app: FastifyInstance, d: { db: Db; bus: Bus; settings: SettingsService; market: MarketFeed; exness: ExnessPrices; engine: SignalEngine; phoneUrl: string | null; hosted: boolean }) {
   const viewer = { preHandler: requireRole('VIEWER') };
   const trader = { preHandler: requireRole('TRADER') };
   const owner = { preHandler: requireRole('OWNER') };
@@ -32,47 +34,38 @@ export function systemRoutes(app: FastifyInstance, d: { db: Db; bus: Bus; settin
   });
 
   app.get('/api/overview', viewer, async (): Promise<Overview> => {
-    const [settings, infrastructure, integrations, recent, trades, approvals, signals] = await Promise.all([
+    const [settings, infrastructure, integrations, recent, trades, approvals, signals, figures] = await Promise.all([
       getSettings(d.db),
       checkInfrastructure(d.db, d.bus),
       listIntegrations(d.db),
       listAudit(d.db, { limit: 12 }),
-      // Paper and broker results are never added together. Paper is the first engine to exist (Phase 7).
+      // Paper and broker results are never added together. Demo trades arrive in Phase 8.
       d.db.query<Overview['trades']>(
         `SELECT count(*) FILTER (WHERE closed_at IS NOT NULL)::int AS total,
                 count(*) FILTER (WHERE closed_at IS NOT NULL AND realized_pnl > 0)::int AS winning,
                 count(*) FILTER (WHERE closed_at IS NOT NULL AND realized_pnl < 0)::int AS losing,
                 count(*) FILTER (WHERE closed_at IS NULL)::int AS "openPositions"
-         FROM positions WHERE environment = 'PAPER'`),
+         FROM positions WHERE environment = 'PAPER' AND paper_account_id IS NOT DISTINCT FROM ${CURRENT}`),
       d.db.query<{ n: number }>('SELECT count(*)::int AS n FROM approvals WHERE decision IS NULL'),
       d.db.query<Overview['signals']>(`SELECT count(*)::int AS total, count(*) FILTER (WHERE status = 'REJECTED' AND NOT status_reasons @> '[{"code":"rejected_by_user"}]')::int AS blocked FROM signals WHERE source <> 'REPLAY'`),
+      paperFigures(d.db),
     ]);
     return {
-      account: { environment: null, currency: null, balance: null, equity: null, freeMargin: null, dailyPnl: null },
+      account: figures.account,
       trades: trades.rows[0]!,
       signals: signals.rows[0]!,
       openApprovals: approvals.rows[0]!.n,
       settings,
       components: [...infrastructure, ...integrations],
       recent,
-      phoneUrl: d.phoneUrl,
+      phoneUrl: d.phoneUrl, hosted: d.hosted,
     };
   });
 
-  // Paper only, like the totals in the overview.
-  app.get('/api/positions', viewer, async (req) => {
-    const { state } = z.object({ state: z.enum(['open', 'closed']) }).parse(req.query);
-    const { rows } = await d.db.query<Position>(
-      `SELECT p.id, p.environment, i.symbol, p.direction, p.volume_opened::float8 AS "volumeOpened", p.volume_open::float8 AS "volumeOpen",
-              p.entry_price::float8 AS "entryPrice", p.stop_loss::float8 AS "stopLoss", p.take_profit::float8[] AS "takeProfit",
-              p.realized_pnl::float8 AS "realizedPnl", p.opened_at AS "openedAt", p.closed_at AS "closedAt"
-       FROM positions p JOIN instruments i ON i.id = p.instrument_id
-       WHERE p.environment = 'PAPER' AND (p.closed_at IS NULL) = $1
-       ORDER BY coalesce(p.closed_at, p.opened_at) DESC, p.id LIMIT 500`, [state === 'open']);
-    return { positions: rows };
+  app.get('/api/market', viewer, async (req) => {
+    const { interval } = z.object({ interval: z.enum(MARKET_INTERVALS).default('1m') }).parse(req.query);
+    return await d.exness.view(interval) ?? d.market.view(interval);
   });
-
-  app.get('/api/market', viewer, (req) => d.market.view(z.object({ interval: z.enum(MARKET_INTERVALS).default('1m') }).parse(req.query).interval));
 
   app.get('/api/logs', viewer, async (req) => ({ logs: await listAudit(d.db, logQuery.parse(req.query)) }));
 

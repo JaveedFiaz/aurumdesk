@@ -17,7 +17,7 @@ export default function SourcesPage() {
       <section className="panel">
         <h2 className="sr-only">Other sources</h2>
         <ul className="divide-y divide-line">
-          <li className="flex justify-between px-5 py-4"><span className="text-base font-semibold">YouTube</span><span className="text-dim">Arrives in Phase 4</span></li>
+          <li className="flex justify-between px-5 py-4"><span className="text-base font-semibold">YouTube</span><span className="text-dim">Not built yet</span></li>
         </ul>
       </section>
       </div>

@@ -100,9 +100,11 @@ describe('settings and controls', () => {
     const { app } = await start();
     const { api } = await ownerClient(app);
     expect((await api('PUT', '/api/settings/mode', { mode: 'LIVE' })).status).toBe(403);
-    expect((await api('PUT', '/api/settings/mode', { mode: 'DEMO_AUTO' })).status).toBe(409);
-    expect((await api('PUT', '/api/controls/new-trading', { enabled: true })).status).toBe(409);
-    expect((await api('GET', '/api/settings')).body.mode).toBe('MONITORING');
+    // "Monitoring only" never trades, and leaving or entering a mode never switches trading on.
+    expect((await api('PUT', '/api/controls/new-trading', { enabled: true })).body.error).toMatch(/Monitoring only/);
+    expect((await api('PUT', '/api/settings/mode', { mode: 'DEMO_AUTO' })).body).toMatchObject({ mode: 'DEMO_AUTO', controls: { newTradingEnabled: false } });
+    expect((await api('PUT', '/api/controls/new-trading', { enabled: true })).body.controls.newTradingEnabled).toBe(true);
+    expect((await api('PUT', '/api/settings/mode', { mode: 'MONITORING' })).body).toMatchObject({ mode: 'MONITORING', controls: { newTradingEnabled: false } });
   });
 
   it('saves risk limits with a before-and-after record', async () => {
@@ -120,8 +122,9 @@ describe('settings and controls', () => {
   });
 
   it('emergency stop disables trading, and releasing does not re-enable it', async () => {
-    const { app } = await start({ executionAvailable: true });
+    const { app } = await start();
     const { api } = await ownerClient(app);
+    await api('PUT', '/api/settings/mode', { mode: 'DEMO_AUTO' });
     expect((await api('PUT', '/api/controls/new-trading', { enabled: true })).body.controls.newTradingEnabled).toBe(true);
     const stopped = (await api('POST', '/api/controls/emergency-stop')).body.controls;
     expect(stopped).toEqual({ monitoringEnabled: true, newTradingEnabled: false, emergencyStop: true, dailyLockUntil: null });

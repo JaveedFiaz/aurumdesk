@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { Redis } from 'ioredis';
 import pg from 'pg';
@@ -90,13 +91,11 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   await expect(sizes.getByText('0.07 lots')).toBeVisible();
   await expect(sizes.getByText('$24.50')).toBeVisible();
 
-  // Trading cannot be switched on before an engine exists.
+  // Trading cannot be switched on while the mode is "Monitoring only".
   await page.getByRole('switch', { name: 'New trading' }).click();
-  await expect(page.getByText(/no execution engine yet/)).toBeVisible();
+  await expect(page.getByText(/never places a trade/)).toBeVisible();
   await expect(page.getByRole('switch', { name: 'New trading' })).toHaveAttribute('aria-checked', 'false');
   await page.getByRole('link', { name: 'Settings' }).click();
-  await page.getByRole('radio', { name: /Demo auto trading/ }).click();
-  await expect(page.getByRole('main').getByRole('alert')).toContainText('no execution engine yet');
   await expect(page.getByRole('radio', { name: /Monitoring only/ })).toBeChecked();
 
   // Signals: a clear one, one that needs a correction, and an update that could mean either.
@@ -234,7 +233,7 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
       if (process.env.SHOTS && (path === '/' || name === 'phone')) { if (path === '/') await small.waitForTimeout(6000); await small.screenshot({ path: `${process.env.SHOTS}/${name}${path.replaceAll('/', '-')}.png`, fullPage: true }); }
     }
   }
-  // Recorded trades, written straight to the test database because no engine makes them yet.
+  // Recorded trades, written straight to the test database to have a history without waiting for one.
   const db = new pg.Client(process.env.TEST_DATABASE_URL ?? 'postgres://agent:agent@127.0.0.1:55432/agent_test');
   await db.connect();
   await db.query(`WITH i AS (INSERT INTO instruments (broker, symbol) VALUES ('test','XAUUSD') RETURNING id)
@@ -246,7 +245,7 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   await small.goto('/history/');
   await expect(small.getByRole('row')).toHaveCount(5);
   await expect(small.getByText('75%')).toBeVisible();
-  await expect(small.getByText('+32.00')).toBeVisible();
+  await expect(small.getByText('+32.00').first()).toBeVisible();
   await expect(small.getByRole('img', { name: 'Total result after each closed trade' })).toBeVisible();
   if (process.env.SHOTS) await small.screenshot({ path: `${process.env.SHOTS}/history-trades.png`, fullPage: true });
   await small.goto('/positions/');
@@ -268,6 +267,8 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   await expect(page.getByRole('main').getByRole('alert')).toContainText('has not ended yet');
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/lock.png` });
   await db.query("UPDATE settings SET daily_lock_until = now() - interval '1 second'");
+  // The open trade above has an instrument without contract details, so the agent would rightly refuse to add another.
+  await db.query('UPDATE positions SET volume_open = 0, closed_at = now() WHERE closed_at IS NULL');
   await db.end();
   await page.getByRole('button', { name: 'Unlock' }).click();
   await expect(page.getByText('New trading is locked.')).toBeHidden();
@@ -296,6 +297,52 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   await expect(page.getByRole('button', { name: 'Check and turn on' })).toBeDisabled();
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/settings.png`, fullPage: true });
 
+  // Paper trading. The real program for the PC runs against a stand-in for MetaTrader 5, whose price this test sets.
+  const price = (gold: number) => writeFileSync('test-results/prices.json', JSON.stringify({ XAUUSDm: gold, BTCUSDm: 60000, EURUSDm: 1.085 }));
+  const link = page.getByRole('region', { name: 'Exness prices' }), paper = page.getByRole('region', { name: 'Paper account' });
+  await expect(link.getByText('Not connected')).toBeVisible();
+  const file = await page.request.get('/api/exness/program');
+  expect(file.headers()['content-disposition']).toContain('exness-on.bat');
+  price(4319.8);
+  await expect(link.getByText('Prices from Exness-MT5Trial9')).toBeVisible({ timeout: 20_000 });
+  await expect(paper.getByText('Started with $10,000.00')).toBeVisible();
+  await paper.getByLabel('Slippage (% of the spread)').fill('0');
+  await paper.getByRole('button', { name: 'Save costs' }).click();
+  await expect(paper.getByText('Costs saved.')).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/settings-linked.png`, fullPage: true });
+  await page.getByRole('radio', { name: /Demo auto trading/ }).click();
+  await expect(page.getByRole('radio', { name: /Demo auto trading/ })).toBeChecked();
+  await page.getByRole('switch', { name: 'New trading' }).click();
+  await expect(page.getByRole('switch', { name: 'New trading' })).toHaveAttribute('aria-checked', 'true');
+  await telegram([{ channel_post: { message_id: 50, date: Math.floor(Date.now() / 1000), chat: channel, text: 'Gold buy now 4320 SL 4315 TP 4329 4345' } }]);
+  await page.getByRole('link', { name: 'Positions', exact: true }).click();
+  const trade = page.getByRole('region', { name: 'Open positions' }).getByRole('row', { name: /XAUUSD/ });
+  await expect(trade).toContainText('4311', { timeout: 20_000 });
+  price(4323.5);
+  await expect(trade).toContainText('+$7.00');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/positions-live.png` });
+  await page.getByRole('link', { name: 'Overview' }).click();
+  await expect(page.getByRole('region', { name: 'Live candles' }).getByText('Live from your Exness demo account.')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Market chart' })).toHaveCount(0);
+  await ranking.getByRole('button', { name: 'Gold' }).click();
+  await candles.scrollIntoViewIfNeeded();
+  // More than one flat colour: the candles are really drawn.
+  await expect.poll(() => candles.locator('canvas').evaluate((c: HTMLCanvasElement) => new Set(new Uint32Array(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data.buffer)).size)).toBeGreaterThan(20);
+  if (process.env.SHOTS) { await page.waitForTimeout(1500); await page.screenshot({ path: `${process.env.SHOTS}/candles-exness.png` }); }
+  await expect(page.getByRole('region', { name: 'Account', exact: true })).toContainText('$10,007.00');
+  if (process.env.SHOTS) { await page.getByRole('region', { name: 'Markets' }).getByRole('button', { name: 'Gold' }).click(); await page.waitForTimeout(3000); await page.screenshot({ path: `${process.env.SHOTS}/overview-exness.png`, fullPage: true }); await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(1500); await page.screenshot({ path: `${process.env.SHOTS}/phone-exness.png`, fullPage: true }); await page.setViewportSize({ width: 1440, height: 900 }); }
+  price(4329);
+  await page.getByRole('link', { name: 'Positions', exact: true }).click();
+  await expect(trade).toContainText('4345');
+  await expect(trade).not.toContainText('4329,');
+  await trade.getByRole('button', { name: 'Close' }).click();
+  await trade.getByRole('button', { name: 'Close now?' }).click();
+  await expect(page.getByText('No open positions.')).toBeVisible();
+  await page.getByRole('link', { name: 'Trade history' }).click();
+  await expect(page.getByRole('row', { name: /XAUUSD/ })).toContainText('Closed by you');
+  await expect(page.getByRole('row', { name: /XAUUSD/ })).toContainText('+$18.00');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/history-paper.png`, fullPage: true });
+
   // A second window sees the emergency stop without reloading.
   const other = await browser.newPage({ storageState: await page.context().storageState(), viewport: { width: 390, height: 844 } });
   await other.goto('/logs/');
@@ -306,7 +353,7 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   expect(await other.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   if (process.env.SHOTS) await other.screenshot({ path: `${process.env.SHOTS}/logs-phone.png` });
   await other.goto('/signals/');
-  await expect(other.getByRole('button', { name: 'Buy XAUUSD' })).toBeVisible();
+  await expect(other.getByRole('button', { name: 'Buy XAUUSD' }).first()).toBeVisible();
   expect(await other.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   if (process.env.SHOTS) await other.screenshot({ path: `${process.env.SHOTS}/signals-phone.png`, fullPage: true });
 

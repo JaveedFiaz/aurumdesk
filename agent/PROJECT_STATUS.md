@@ -1,6 +1,6 @@
 # Project status
 
-Updated 2026-12-26. Current state: **Phase 6, the risk engine, is built and tested. Nothing trades yet: the engine gets its first account in Phase 7. Telegram needs a first sign-in by you.**
+Updated 2026-12-26. Current state: **Paper trading at Exness prices is built and tested against a stand-in for MetaTrader 5. It needs your PC with MetaTrader 5, and Telegram needs a first sign-in by you. No order is ever sent to a broker.**
 
 | Phase | State |
 |---|---|
@@ -9,11 +9,39 @@ Updated 2026-12-26. Current state: **Phase 6, the risk engine, is built and test
 | 3. Telegram | Built, with your own account or a bot. Tested against a stand-in. Not yet tested with real messages |
 | 4. YouTube audio and chart analysis | Chart pictures built. Livestream audio and video not started |
 | 5. WhatsApp forwarding | Dropped by the owner. Signals come from Telegram |
-| 6. Risk engine | Built and tested with example accounts and prices. No account or Exness price is connected yet |
-| 7. Paper trading | Not started. Needs prices from Exness (owner's decision), so the price part of Phase 8 comes first |
-| 8. Exness demo | Not started, depends on Exness (see below) |
-| 9. Final dashboard | New design built for every page, with live charts. Account figures and real trades follow with Phases 7 and 8 |
-| 10. Reliability and deployment | Started: Docker, Windows scripts, restart recovery |
+| 6. Risk engine | Done. Runs before every paper trade |
+| 7. Paper trading | Built. Tested with a stand-in for MetaTrader 5, not yet with real Exness prices |
+| 8. Exness demo | Reading prices and account values: built. Sending demo orders: not built, waits for Exness's written answer (see below) |
+| 9. Final dashboard | Every page works with paper trades |
+| 10. Reliability and deployment | Docker, Windows scripts, restart recovery, online hosting. No backup script and no phone alerts |
+
+## Phase 7: paper trading
+
+Steps are in [docs/EXNESS.md](docs/EXNESS.md).
+
+| Requirement | State |
+|---|---|
+| Prices, contract sizes and account values from the owner's MetaTrader 5. The program can only read, and refuses real accounts | Done |
+| Market, limit and stop orders; stop, targets, partial close; spread, commission, slippage, overnight cost, margin, closed markets | Done |
+| "Candle close, then retest" plans | Done |
+| Breakeven at your distances; daily loss lock cancels waiting orders | Done |
+| Channel updates change the matching trade only; several matches are a question for you | Done |
+| One trade per signal, each price used once, also after a restart in the middle | Done |
+| Close a trade or cancel an order by hand; live profit and loss | Done |
+| Results by market, largest fall, average result against risk; always labelled as simulated | Done |
+| Replay of a signal on past prices | Done |
+
+| Check | Result |
+|---|---|
+| API, engine and database tests | 392 passed |
+| Browser test: the real PC program with a stand-in for MetaTrader 5, a Telegram signal, a paper trade with partial close, closing by hand | 1 passed |
+| Windows script in PowerShell 7 with a stand-in for Python | Worked |
+
+**Not tested:** real MetaTrader 5, a real Exness account, and Windows.
+
+## Online version
+
+Steps and limits are in [docs/ONLINE.md](docs/ONLINE.md). The container was tested with 512 MB of memory and used about 72 MB when idle. Only the holder of the one-time setup link can create the owner account.
 
 ## Phone access
 
@@ -32,12 +60,12 @@ Asked for by the owner, and free: `phone-on.bat` shares the dashboard with the o
 ## Phase 6: risk engine
 
 Applies now to every signal: your stop distances, the question about near targets, blocked instruments and signal lifetimes. Changing the limits judges waiting signals again.
-Runs before every order, once an account exists: everything below.
+Runs before every order: everything below.
 
 | Requirement | State |
 |---|---|
 | Own stop: gold 9, Bitcoin 350 from the entry, more markets can be added. The signal's stop stays in the history | Done |
-| Breakeven: the stop moves to the entry at 100 pips profit on gold (10 dollars, 1 pip taken as 0.10) and 500 points on Bitcoin. Adjustable for each market. Never moves a stop back | Rule and settings done. Moves real stops from Phase 7, when there are trades |
+| Breakeven: the stop moves to the entry at 100 pips profit on gold (10 dollars, 1 pip taken as 0.10) and 500 points on Bitcoin. Adjustable for each market. Never moves a stop back | Done |
 | Question for you when the nearest target is closer than the stop, or the market has no stop distance | Done |
 | Position size from equity, stop, contract size, tick value, commission and slippage. Always rounded down; no trade when the smallest one is too large | Done |
 | Limits: 0.25% per trade, 0.5% for all open trades, 1% a day, 2 open trades, leverage 10, spread, late entry. All adjustable | Done |
@@ -47,7 +75,7 @@ Runs before every order, once an account exists: everything below.
 | Only prices and instruments from Exness | Done. Any other source is refused |
 | The database itself refuses an order without its own passed check, with a larger size, or while trading is off | Done |
 | Every check is stored with all its figures and cannot be changed | Done |
-| Cancel waiting orders at the daily lock, manage open trades, compare the live account | Phase 7, there are no orders yet |
+| Cancel waiting orders at the daily lock, manage open trades, compare the live account | Done for paper trades. The live account comparison needs Phase 8 |
 
 **Smallest balance for 0.01 lots at 0.25% risk:** about 3,600 dollars for gold with a stop of 9, and about 1,400 for Bitcoin with a stop of 350. This uses the usual contracts (100 ounces, 1 bitcoin). The Bitcoin contract is not confirmed for Exness. Real trades use the account's own values.
 
@@ -68,12 +96,12 @@ Style chosen by the owner from a video of a futuristic animated terminal. Everyt
 | Gold chart | OANDA through TradingView's official chart. Also Bitcoin, silver and euro, candle lengths, line, moving average, full screen |
 | Live candles | Moving candles from public Binance prices, with the agent's signals and recorded paper trades drawn in |
 | Trade approval | Approve or reject complete signals. Corrections and updates open the Approvals page |
-| Verdict, Decision journal, Performance, Positions, Trade history | From the database. Trades stay empty until paper trading exists (Phase 7) |
-| Balance, equity, profit | Empty until an account is connected. No example figures are shown |
+| Verdict, Decision journal, Performance, Positions, Trade history | From the database. Trades are paper trades |
+| Balance, equity, profit | The paper account. Empty until Exness prices are connected. No example figures are shown |
 
 - Works at 1440, 1100, 820 and 390 pixels. Movement stops when Windows is set to show fewer animations.
 - The gold in the wheel is PAXG, a token backed by gold, because Binance has no gold spot price. It differs a little from OANDA and Exness.
-- **The owner wants Exness prices everywhere.** Exness offers no public price feed that the agent uses today, so these charts show OANDA and Binance until the Exness account is connected, and then change over.
+- **The owner wants Exness prices everywhere.** These charts show OANDA and Binance until the PC is connected, and then change over to Exness.
 - Chart prices are for viewing only. The risk engine refuses any price that is not from Exness.
 - The PC contacts TradingView and Binance for prices. Neither receives signals or account data.
 - Trades running on Exness will be drawn on the live candles once Exness is connected (Phase 8).
@@ -140,7 +168,7 @@ A message is stored unchanged, read, checked and shown in the Live signals. Mess
 
 | Situation | What happens |
 |---|---|
-| Clear, complete signal | `Clear`. Nothing is traded until Phase 7 |
+| Clear, complete signal | `Clear`. Paper traded when New trading is on |
 | Missing stop, blocked instrument, same trade within 6 hours | Rejected. A stop sent within 10 minutes reopens the signal for approval |
 | Missing target, unclear instrument or entry, impossible prices, "maybe", language the rules cannot read | Approval. Missing or impossible values must be corrected first |
 | Another signal for the instrument within 30 minutes with other prices or the opposite direction | Approval. For opposite directions, both signals are held |
@@ -180,13 +208,13 @@ The channel posts plans as chart pictures, for example: "Long above 48,050 / 48,
 | Requirement | Phase |
 |---|---|
 | Read the picture: instrument, timeframe, both sides, entry, stop and target from the drawn boxes and price labels | Done |
-| Keep a plan as "waiting". Trigger one side only after a break, a candle close ("cc", confirmed by the owner) and a retest | 7. The order proposed to the owner: a candle closes beyond the level, price returns to it, then enter. The risk engine accepts a trade only at the entry; the trigger itself is built in Phase 7 |
+| Keep a plan as "waiting". Trigger one side only after a break, a candle close ("cc", confirmed by the owner) and a retest | Done: a candle closes beyond the level, price returns to it, then enter |
 | **Wider stop on BTCUSD: 350 points from the entry by default** (confirmed by the owner, range 300 to 400, 1 point taken as 1 dollar), instead of the chart's stop (58 on this chart). The original stop stays in the history | Done |
 | **Stop on gold (XAUUSD): 8 to 10 dollars from the entry** (stated by the owner). Default 9, the middle, adjustable in Risk management | Done |
 | Stop distance for other instruments | Done: add a market in Risk management. Without one, the signal needs approval |
 | A wider stop means a smaller position, so the money at risk stays within the limits | Done |
 
-Until then, written plans of this kind always need approval and are never marked "Clear".
+Plans of this kind always need approval first and are never marked "Clear".
 
 ## Known limitations
 
@@ -196,9 +224,8 @@ Until then, written plans of this kind always need approval and are never marked
 - With a bot, groups are not read, because any member could post a signal. With your account, only administrators count.
 - The rules read English. Other languages need the AI reader; without it they go to approval or are logged as not understood.
 - Messages are handled one at a time, in order. A slow AI answer delays the next message by up to about a minute.
-- Symbols are not yet checked against what Exness offers (Phase 8). Signals are compared with the market price just before a trade, not when they arrive.
-- Updates to open positions are only recorded until Phase 7.
-- Demo auto trading and "New trading" are refused until paper trading exists (Phase 7).
+- Signals are compared with the market price and with what Exness offers just before a trade, not when they arrive.
+- Paper trading stands still while MetaTrader 5 or the PC program is closed. Prices missed in between are checked afterwards, as far as MetaTrader still has them.
 - No password reset or extra-user screen yet.
 - No backup script yet (Phase 10).
 - AI models are not chosen. Run `check-pc.bat` and share the result before Phase 4.
@@ -210,7 +237,7 @@ Until then, written plans of this kind always need approval and are never marked
 | Checking Phase 2 | 10-20 real messages, including updates and cancellations. Optional: an Anthropic API key, entered in Settings |
 | Finishing Phase 3 | Sign in under Signal sources with your own Telegram account and choose the signal chat. Steps are in docs/TELEGRAM.md |
 | Phase 4 | Permission from the channel owner to process the stream, or recordings you are allowed to use |
-| Phase 7 | Exness prices: MetaTrader 5 on your PC, signed in by you to a demo account. The agent never needs the password |
+| Paper trading | MetaTrader 5 on your PC, signed in by you to a demo account, and `exness-on.bat` from Settings. The agent never needs the password |
 | Phase 8 | Exness's written answer on whether your account can use the Trading API, whether demo accounts can, and whether AI-assisted automation is allowed |
 
 Exness API access is unconfirmed. Secondary sources conflict, and one says it is limited to certain countries.

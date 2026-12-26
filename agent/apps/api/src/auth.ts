@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Role, SessionUser } from '@agent/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { writeAudit } from './audit.js';
@@ -28,7 +28,8 @@ export class Auth {
   }
 
   /** Creates the owner. Works exactly once; the lock settles simultaneous attempts. */
-  async setup(username: string, password: string): Promise<{ user: SessionUser; token: string }> {
+  async setup(username: string, password: string, code = ''): Promise<{ user: SessionUser; token: string }> {
+    if (this.config.SETUP_CODE && !timingSafeEqual(digest(code), digest(this.config.SETUP_CODE))) throw new HttpError(403, 'Open the complete setup link you were given. This address alone cannot create the account.');
     const hash = await hashPassword(password);
     return transaction(this.db, async (tx) => {
       await tx.query("SELECT pg_advisory_xact_lock(hashtext('aurumdesk-agent:setup'))");

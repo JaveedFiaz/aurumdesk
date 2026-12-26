@@ -3,7 +3,7 @@ import type { Market, MarketInterval, MarketView, Signal } from '@agent/shared';
 import { useEffect, useState } from 'react';
 import { api, errorText } from '../../lib/api';
 
-export const COLOR: Record<string, string> = { GOLD: '#ffc94d', BTC: '#ff9f5a', ETH: '#a9b8ff', EUR: '#7fd1ff', SOL: '#c3a6ff', BNB: '#ffe27a', XRP: '#f2f6f8', ADA: '#7ef0c0' };
+export const COLOR: Record<string, string> = { GOLD: '#ffc94d', BTC: '#ff9f5a', ETH: '#a9b8ff', EUR: '#7fd1ff', XAG: '#d5dde6', GBP: '#c3a6ff', JPY: '#ff9ec4', OIL: '#7ef0c0', SOL: '#c3a6ff', BNB: '#ffe27a', XRP: '#f2f6f8', ADA: '#7ef0c0' };
 
 /** Prices every 2 seconds while the page is visible. Old prices stay on screen with a warning. */
 export function useMarkets(interval: MarketInterval) {
@@ -21,7 +21,7 @@ export function useMarkets(interval: MarketInterval) {
     return () => { stop = true; clearTimeout(timer); };
   }, [interval]);
   // After switching the candle length, the previous candles are not shown under the new name.
-  return { markets: state.view?.interval === interval ? state.view.markets : null, error: state.error };
+  return { markets: state.view?.interval === interval ? state.view.markets : null, source: state.view?.source ?? null, error: state.error };
 }
 
 export const last = (m: Market) => m.candles.at(-1)![4];

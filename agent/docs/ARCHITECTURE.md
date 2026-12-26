@@ -9,7 +9,7 @@ Telegram / YouTube                       (Phases 3-4)
   deterministic validation + risk engine (Phases 2, 6)
         |-- unclear --> approval centre
         v
-  broker adapter: paper | Exness demo    (Phases 7-8)
+  paper engine at Exness prices          (Phase 7; demo orders would be Phase 8)
 
 Browser <--HTTP + WebSocket--> API --> PostgreSQL (source of truth)
                                 |----> Redis (queue + live events) <--> worker
@@ -37,13 +37,18 @@ Browser <--HTTP + WebSocket--> API --> PostgreSQL (source of truth)
 - **Pictures are measured, not guessed.** A printed price counts only where the scale says it belongs. The AI can add a doubt but never change a measured price.
 - **Doubt goes to a person.** The engine never picks between conflicting signals or guesses which signal an update means. An approval applies only to the version that was on screen.
 - **Permanent history.** Triggers block changing or deleting source messages, signal events, deals and logs. An edited message is a new revision.
-- **This PC only.** The port is bound to 127.0.0.1. Requests with an unknown host or origin are refused.
+- **This PC only, by default.** The port is bound to 127.0.0.1. Requests with an unknown host or origin are refused. Online use is a separate mode (`hosted.ts`, `PUBLIC_URL`) that refuses to start without https and a setup code.
 - **PostgreSQL decides, Redis helps.** Controls such as the emergency stop work while Redis is down.
 - **Missing is not zero.** Account figures are empty until an account exists.
 
+## Exness prices and paper trades
+
+- **`bridge/exness_prices.py`** runs on the owner's PC, reads MetaTrader 5 and posts to `POST /api/exness/prices`. It has its own token, derived from `ENCRYPTION_KEY`, which opens nothing else. It contains no trading function.
+- **`apps/api/src/paper`**: `sim.ts` is the whole simulation as pure functions. `engine.ts` applies each delivery in one transaction together with `quotes.cursor`, so every price counts exactly once, also after a crash. `replay.ts` runs the same simulation on past candles.
+
 ## Prices on the dashboard
 
-Two sources, both for viewing only. The agent must take prices for trading from the broker.
+With the PC connected, candles come from Exness. Until then there are two sources, both for viewing only and never used for trades.
 
 - **TradingView's official chart** runs in a sandboxed frame. `https://www.tradingview-widget.com` is the only outside address the content security policy allows. The dashboard cannot read prices from it.
 - **`GET /api/market`** serves candles of 8 markets from Binance's public market data (`MARKET_DATA_URL`, no key). The server asks only while an Overview page is open, once for all of them, and at most every 1.5 seconds.

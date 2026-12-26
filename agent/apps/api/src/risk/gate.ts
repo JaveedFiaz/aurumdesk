@@ -3,7 +3,7 @@ import { entryPrice, sizePosition, stopPlan, targetDistance, tidy, type Contract
 /** Prices older than this are not used. */
 const MAX_QUOTE_AGE_MS = 10_000;
 
-/** Always from Exness, for paper trades too. The dashboard's OANDA and Binance prices must never arrive here. */
+/** Always from Exness, for paper trades too. The dashboard's public prices must never arrive here. */
 export interface Quote { source: 'EXNESS'; bid: number; ask: number; at: Date; open: boolean }
 export interface Account { equity: number; freeMargin: number; currency: string; /** The broker's leverage, for example 200. */ leverage: number }
 export interface Costs { /** Opening and closing one lot, in the account's currency. */ commissionPerLot: number; /** How much further than the stop a trade may close, as a price distance. */ slippage: number }
@@ -91,7 +91,8 @@ export function checkTrade(i: GateInput): Decision {
   const reached = (price: number, level: number, dir: number) => (price - level) * dir >= 0;
   // A closing price: what the position could be sold or bought back for.
   const exit = buy ? q.bid : q.ask;
-  check('invalid', reached(exit, s.stopLoss!, -sign), "The price already reached the signal's own stop.", "The price has not reached the signal's own stop.");
+  // Before a breakout the price is on the other side of the entry, often beyond the stop. That is normal.
+  check('invalid', s.entryType !== 'STOP' && reached(exit, s.stopLoss!, -sign), "The price already reached the signal's own stop.", "The price has not reached the signal's own stop.");
   check('target', s.takeProfit.some((t) => reached(entry, t, sign) || reached(exit, t, sign)), 'The price already reached a target.', 'The targets are still ahead.');
   const target = targetDistance(entry, s.takeProfit)!;
   check('reward', target < distance, `The nearest target is ${target} away, closer than the stop at ${distance}.`, 'The nearest target is at least as far as the stop.', 'target_close');

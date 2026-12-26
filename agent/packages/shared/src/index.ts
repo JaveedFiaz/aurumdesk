@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+export * from './paper.js';
 export * from './risk.js';
 export * from './signals.js';
 
@@ -139,13 +140,18 @@ export interface Overview {
   recent: LogEntry[];
   /** Where your phone opens the agent. Null while phone access is off. */
   phoneUrl: string | null;
+  /** Runs on a hosting service, not on the owner's PC. */
+  hosted: boolean;
 }
 
 /** A paper or demo trade, as stored. Prices and results come only from the engine that executed it. */
 export interface Position {
   id: string;
   environment: 'PAPER' | 'DEMO';
+  /** The broker's symbol, for example XAUUSDm. */
   symbol: string;
+  /** The everyday name, for example XAUUSD. */
+  name: string | null;
   direction: 'BUY' | 'SELL';
   volumeOpened: number;
   volumeOpen: number;
@@ -153,9 +159,18 @@ export interface Position {
   stopLoss: number | null;
   takeProfit: number[];
   realizedPnl: number;
+  /** What it could be closed at now, and the result of the open part at that price. Null without a current price. */
+  price: number | null;
+  openPnl: number | null;
+  /** Why the last part was closed. */
+  closeReason: string | null;
+  /** Where the signal came from. */
+  source: string | null;
   openedAt: string;
   closedAt: string | null;
 }
+/** Sent while trades are open. `price` and `openPnl` for each open position by id. */
+export interface LiveFigures { account: Overview['account']; positions: Record<string, { price: number | null; openPnl: number | null }> }
 
 export const MARKET_INTERVALS = ['1m', '5m', '15m', '1h'] as const;
 export type MarketInterval = (typeof MARKET_INTERVALS)[number];
@@ -170,8 +185,8 @@ export interface Market {
   exact: boolean;
   candles: Candle[];
 }
-/** Public prices for watching. Never used for a trade. */
-export interface MarketView { interval: MarketInterval; markets: Market[] }
+/** `EXNESS`: the owner's MetaTrader 5. `BINANCE`: public prices for watching while that is off, never used for a trade. */
+export interface MarketView { source: 'EXNESS' | 'BINANCE'; interval: MarketInterval; markets: Market[] }
 
 export interface SessionUser {
   id: string;
@@ -191,6 +206,9 @@ export type RealtimeEvent =
   | { type: 'log'; payload: LogEntry }
   /** Signals, messages or approvals changed: read them again. */
   | { type: 'signals' }
+  /** An order, position or replay changed: read them again. */
+  | { type: 'trades' }
+  | { type: 'figures'; payload: LiveFigures }
   /** The state of a signal source changed: read it again. */
   | { type: 'sources' }
   /** For the worker: the Telegram settings changed. */

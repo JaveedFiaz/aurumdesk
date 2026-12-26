@@ -1,11 +1,17 @@
 'use client';
 import type { SessionUser } from '@agent/shared';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { api, errorText } from '../lib/api';
 
 export function SignIn({ needsSetup, onDone }: { needsSetup: boolean; onDone: (u: SessionUser) => void }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // The setup link carries a one-time code after "#", which browsers never send along with the address.
+  const [code, setCode] = useState<string>();
+  useEffect(() => {
+    const found = new URLSearchParams(location.hash.slice(1)).get('setup');
+    if (found) { setCode(found); history.replaceState(null, '', location.pathname); }
+  }, []);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -14,7 +20,7 @@ export function SignIn({ needsSetup, onDone }: { needsSetup: boolean; onDone: (u
     setBusy(true);
     setError('');
     try {
-      const { user } = await api<{ user: SessionUser }>('POST', needsSetup ? '/auth/setup' : '/auth/login', { username: f.get('username'), password: f.get('password') });
+      const { user } = await api<{ user: SessionUser }>('POST', needsSetup ? '/auth/setup' : '/auth/login', { username: f.get('username'), password: f.get('password'), ...(needsSetup && code && { code }) });
       onDone(user);
     } catch (err) {
       setError(errorText(err));
@@ -26,7 +32,7 @@ export function SignIn({ needsSetup, onDone }: { needsSetup: boolean; onDone: (u
     <main className="grid min-h-dvh place-items-center p-6">
       <form onSubmit={submit} className="panel w-full max-w-md p-7 sm:p-9">
         <h1 className="text-2xl font-bold tracking-tight">{needsSetup ? 'Create the owner account' : 'Sign in to AurumDesk Agent'}</h1>
-        {needsSetup && <p className="mt-2 text-dim">This account controls the agent on this computer. Use a new password, not your Exness one.</p>}
+        {needsSetup && <p className="mt-2 text-dim">This account controls the agent. Choose any name and password you can remember. Use a new password, not your Exness one.</p>}
         <label className="mt-6 block">
           <span className="mb-1.5 block text-dim">Username</span>
           <input name="username" className="field" autoComplete="username" required autoFocus />

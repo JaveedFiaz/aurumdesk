@@ -184,13 +184,13 @@ describe('checks before a trade', () => {
 describe('with the database', () => {
   let ctx: Awaited<ReturnType<typeof startApp>>, engine: SignalEngine, risk: RiskEngine, settings: SettingsService, xau: string, n = 0;
   let api: Awaited<ReturnType<typeof ownerClient>>['api'];
-  beforeAll(async () => { ctx = await startApp({ executionAvailable: true }); ({ api } = await ownerClient(ctx.app)); });
+  beforeAll(async () => { ctx = await startApp(); ({ api } = await ownerClient(ctx.app)); });
   afterAll(() => ctx.close());
   beforeEach(async () => {
     await ctx.db.query(`SET session_replication_role = replica; DELETE FROM deals; DELETE FROM positions; DELETE FROM orders; DELETE FROM risk_checks; DELETE FROM risk_days; DELETE FROM instruments;
       DELETE FROM signal_events; DELETE FROM approvals; DELETE FROM signals; DELETE FROM extractions; DELETE FROM source_events; DELETE FROM audit_logs; SET session_replication_role = origin`);
-    await ctx.db.query('UPDATE settings SET emergency_stop=false, daily_lock_until=NULL, new_trading_enabled=true, risk=$1', [DEFAULT_RISK]);
-    settings = new SettingsService(ctx.db, ctx.bus, true);
+    await ctx.db.query('UPDATE settings SET emergency_stop=false, daily_lock_until=NULL, mode=\'DEMO_AUTO\', new_trading_enabled=true, risk=$1', [DEFAULT_RISK]);
+    settings = new SettingsService(ctx.db, ctx.bus);
     risk = new RiskEngine(ctx.db, settings);
     engine = new SignalEngine(ctx.db, ctx.bus);
     xau = (await ctx.db.query(`INSERT INTO instruments (broker, symbol, min_lot, max_lot, lot_step, tick_size, tick_value, tradable) VALUES ('EXNESS','XAUUSD',0.01,50,0.01,0.01,1,true) RETURNING id`)).rows[0].id;

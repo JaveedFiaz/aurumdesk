@@ -7,14 +7,14 @@ export const OPEN: SignalStatus[] = ['PENDING', 'NEEDS_APPROVAL', 'APPROVED', 'E
 interface Row {
   id: string; version: number; source: Source; instrument: string | null; direction: Signal['direction']; entry_type: Signal['entryType'];
   entry_min: string | null; entry_max: string | null; stop_loss: string | null; take_profit: string[]; timeframe: string | null;
-  confidence: string; status: SignalStatus; status_reasons: Reason[]; signalled_at: Date; expires_at: Date | null;
+  confidence: string; status: SignalStatus; status_reasons: Reason[]; retest: boolean; signalled_at: Date; expires_at: Date | null;
   body: string | null; channel: string | null; extraction: { extractor: string; event: ExtractedEvent }; channel_id: string; external_id: string; picture_of: string | null;
 }
 /** A signal with the details only the engine needs. */
 export type StoredSignal = Signal & { channelId: string; externalId: string; event: ExtractedEvent };
 
 const SELECT = `SELECT s.id, s.version, s.source, s.instrument, s.direction, s.entry_type, s.entry_min, s.entry_max, s.stop_loss, s.take_profit,
-  s.timeframe, s.confidence, s.status, s.status_reasons, s.signalled_at, s.expires_at, s.extraction, e.body, e.raw->>'channel' AS channel, e.channel_id, e.external_id,
+  s.timeframe, s.confidence, s.status, s.status_reasons, s.retest, s.signalled_at, s.expires_at, s.extraction, e.body, e.raw->>'channel' AS channel, e.channel_id, e.external_id,
   (SELECT m.source_event_id FROM media_assets m WHERE m.source_event_id = e.id LIMIT 1) AS picture_of
   FROM signals s JOIN source_events e ON e.id = s.source_event_id`;
 
@@ -23,7 +23,7 @@ const num = (v: string | null) => (v === null ? null : Number(v));
 const toStored = (r: Row): StoredSignal => ({
   id: r.id, version: r.version, source: r.source, channel: r.channel, instrument: r.instrument, direction: r.direction, entryType: r.entry_type,
   entryMin: num(r.entry_min), entryMax: num(r.entry_max), stopLoss: num(r.stop_loss), takeProfit: r.take_profit.map(Number),
-  timeframe: r.timeframe, confidence: Number(r.confidence), status: r.status, reasons: r.status_reasons,
+  timeframe: r.timeframe, confidence: Number(r.confidence), status: r.status, reasons: r.status_reasons, retest: r.retest,
   signalledAt: r.signalled_at.toISOString(), expiresAt: r.expires_at?.toISOString() ?? null, text: r.body ?? '',
   extractor: r.extraction.extractor, pictureOf: r.picture_of, channelId: r.channel_id, externalId: r.external_id, event: r.extraction.event,
 });

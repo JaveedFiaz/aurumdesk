@@ -11,8 +11,8 @@ export function authRoutes(app: FastifyInstance, auth: Auth) {
   app.get('/api/auth/session', async (req) => ({ user: req.user, needsSetup: req.user ? false : await auth.needsSetup() }));
 
   app.post('/api/auth/setup', limited, async (req, reply) => {
-    const { username, password } = credentialsSchema.parse(req.body);
-    const { user, token } = await auth.setup(username, password);
+    const { username, password, code } = credentialsSchema.extend({ code: z.string().max(200).optional() }).parse(req.body);
+    const { user, token } = await auth.setup(username, password, code);
     auth.setCookie(reply, token);
     return { user };
   });

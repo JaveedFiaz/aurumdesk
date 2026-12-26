@@ -13,6 +13,9 @@
 | Telegram: "Another program is already reading this bot" | Give the agent its own bot, or stop the other program. |
 | The channel does not appear | The bot must be added as an administrator, not a member. If it was added before you connected it, wait for the next channel message. |
 | Background worker shows Down | `docker compose restart worker`, then `docker compose logs --tail 50 worker`. |
+| Exness prices: the window says MetaTrader is not ready | Open MetaTrader 5 and sign in to the Exness demo account. The window tries again by itself. |
+| Exness prices: "Not connected" | Open `exness-on.bat`. If the agent moved to another address, download it again from Settings. |
+| No paper trades | Check that the mode is Demo auto trading and New trading is on. System logs says why a signal waits. |
 | Anything else | `docker compose logs --tail 100` in the `agent` folder. |
 
 The agent reconnects to its database and queue by itself. After an interruption, System logs shows what was down and for how long.

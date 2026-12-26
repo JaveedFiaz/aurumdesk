@@ -1,10 +1,12 @@
 # AurumDesk Agent
 
-A trading agent for this PC. It will read signals from Telegram and YouTube, check them
-against fixed risk rules, and trade them on a **paper or Exness demo account only**.
+A trading agent that reads signals from Telegram, checks them against fixed risk rules, and trades them on a
+**paper account only**, at the prices of your Exness demo account. It has no path to real money.
 
-**Today (Phase 6):** it reads messages and chart pictures from Telegram, checks them against your risk limits, matches updates to earlier signals
-and asks you about anything unclear. It does not trade yet. To connect Telegram, see [docs/TELEGRAM.md](docs/TELEGRAM.md). See [PROJECT_STATUS.md](PROJECT_STATUS.md).
+- [Exness prices and paper trading](docs/EXNESS.md)
+- [Telegram](docs/TELEGRAM.md)
+- [One link for every device](docs/ONLINE.md), or [private phone access to your PC](docs/PHONE.md)
+- [What is finished, tested and missing](PROJECT_STATUS.md)
 
 This folder is independent of the Pulse Scalper app in the rest of the repository.
 
