@@ -6,7 +6,7 @@ import { RiskSummary } from '../../components/risk-summary';
 import { useAgent } from '../../components/session';
 import { api, ApiError, errorText, time } from '../../lib/api';
 
-type NumberKey = Exclude<keyof RiskConfig, 'blockedInstruments' | 'stopDistances'>;
+type NumberKey = Exclude<keyof RiskConfig, 'blockedInstruments' | 'stopDistances' | 'breakevenDistances'>;
 const FIELDS: { key: NumberKey; label: string; unit: string; help: string; max: number; step: number; min?: number }[] = [
   { key: 'riskPerTradePct', label: 'Risk per trade', unit: '% of equity', help: 'The most one trade can lose at its stop.', max: 2, step: 0.01 },
   { key: 'maxDailyLossPct', label: 'Daily loss limit', unit: '% of equity', help: 'New trading locks at this loss, until you unlock it the next day.', max: 10, step: 0.01 },
@@ -35,6 +35,7 @@ export default function RiskPage() {
     const body = {
       ...Object.fromEntries(FIELDS.map(({ key }) => [key, Number(f.get(key))])),
       stopDistances: Object.fromEntries(f.getAll('stopMarket').map((m, i) => [String(m).trim().toUpperCase(), Number(f.getAll('stopDistance')[i])] as const).filter(([m]) => m)),
+      breakevenDistances: Object.fromEntries(f.getAll('stopMarket').map((m, i) => [String(m).trim().toUpperCase(), Number(f.getAll('breakeven')[i])] as const).filter(([m, v]) => m && v)),
       blockedInstruments: String(f.get('blockedInstruments')).split(/[\s,]+/).filter(Boolean),
     };
     setBusy(true);
@@ -59,7 +60,7 @@ export default function RiskPage() {
       {/* Remounts when limits change elsewhere, so the form never shows old values. */}
       <form key={JSON.stringify(risk)} onSubmit={submit} className="panel">
         <div className="divide-y divide-line/60">
-          <StopDistances initial={risk.stopDistances} readOnly={readOnly} issue={issues.stopDistances} />
+          <StopDistances risk={risk} readOnly={readOnly} issue={issues.stopDistances ?? issues.breakevenDistances} />
           {FIELDS.map((x) => (
             <Row key={x.key} id={x.key} label={x.label} help={x.help} issue={issues[x.key]}>
               <input id={x.key} name={x.key} type="number" inputMode="decimal" min={x.min ?? x.step} max={x.max} step={x.step} required readOnly={readOnly}
@@ -99,23 +100,27 @@ function Row({ id, label, help, issue, children }: { id: string; label: string; 
   );
 }
 
-function StopDistances({ initial, readOnly, issue }: { initial: RiskConfig['stopDistances']; readOnly: boolean; issue?: string }) {
-  const [rows, setRows] = useState(() => Object.entries(initial).map(([market, distance], id) => ({ id, market, distance: String(distance) })));
+function StopDistances({ risk, readOnly, issue }: { risk: RiskConfig; readOnly: boolean; issue?: string }) {
+  const [rows, setRows] = useState(() => [...new Set([...Object.keys(risk.stopDistances), ...Object.keys(risk.breakevenDistances)])]
+    .map((market, id) => ({ id, market, stop: String(risk.stopDistances[market] ?? ''), breakeven: String(risk.breakevenDistances[market] ?? '') })));
+  const columns = 'grid grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_2.75rem] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_9rem_9rem_2.75rem]';
   return (
-    <fieldset className="grid gap-x-6 gap-y-3 px-5 py-4 sm:grid-cols-2" disabled={readOnly}>
+    <fieldset className="space-y-3 px-5 py-4" disabled={readOnly}>
       <div>
-        <legend className="float-left w-full font-medium">Stop distance</legend>
-        <p className={issue ? 'text-down' : 'text-dim'}>{issue ?? 'How far from the entry your stop is, in price. It replaces the stop in the signal. Markets not listed here ask you every time.'}</p>
+        <legend className="float-left w-full font-medium">Stop and breakeven</legend>
+        <p className={issue ? 'text-down' : 'text-dim'}>{issue ?? 'Both are price distances from the entry. Your stop replaces the one in the signal. When a trade is in profit by the breakeven distance, its stop moves to the entry. Leave breakeven empty to keep the stop where it is. Markets not listed here ask you every time.'}</p>
       </div>
       <div className="space-y-2">
+        <div aria-hidden className={`${columns} text-xs text-dim`}><span>Market</span><span className="text-right">Stop</span><span className="text-right">Breakeven</span></div>
         {rows.map((r) => (
-          <div key={r.id} className="flex items-center gap-2">
-            <input name="stopMarket" aria-label="Market" defaultValue={r.market} placeholder="XAGUSD" pattern="[A-Za-z0-9._#\-]{2,32}" title="A symbol such as XAGUSD" required spellCheck={false} className="field min-w-0 flex-1 uppercase" />
-            <input name="stopDistance" aria-label={`Stop distance${r.market && ` for ${r.market}`}`} type="number" inputMode="decimal" step="any" min="0.00001" required defaultValue={r.distance} className="field w-28 text-right tabular-nums" />
+          <div key={r.id} className={columns}>
+            <input name="stopMarket" aria-label="Market" defaultValue={r.market} placeholder="XAGUSD" pattern="[A-Za-z0-9._#\-]{2,32}" title="A symbol such as XAGUSD" required spellCheck={false} className="field uppercase" />
+            <input name="stopDistance" aria-label={`Stop distance${r.market && ` for ${r.market}`}`} type="number" inputMode="decimal" step="any" min="0.00001" required defaultValue={r.stop} className="field text-right tabular-nums" />
+            <input name="breakeven" aria-label={`Breakeven${r.market && ` for ${r.market}`}`} type="number" inputMode="decimal" step="any" min="0.00001" defaultValue={r.breakeven} className="field text-right tabular-nums" />
             {!readOnly && <button type="button" className="icon-btn" aria-label={`Remove ${r.market || 'this market'}`} onClick={() => setRows(rows.filter((x) => x !== r))}><X aria-hidden className="size-4" /></button>}
           </div>
         ))}
-        {!readOnly && <button type="button" className="btn" onClick={() => setRows([...rows, { id: Math.max(-1, ...rows.map((r) => r.id)) + 1, market: '', distance: '' }])}><Plus aria-hidden className="size-4" />Add a market</button>}
+        {!readOnly && <button type="button" className="btn" onClick={() => setRows([...rows, { id: Math.max(-1, ...rows.map((r) => r.id)) + 1, market: '', stop: '', breakeven: '' }])}><Plus aria-hidden className="size-4" />Add a market</button>}
       </div>
     </fieldset>
   );

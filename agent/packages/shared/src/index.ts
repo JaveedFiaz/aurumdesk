@@ -20,6 +20,13 @@ export type LogCategory = (typeof LOG_CATEGORIES)[number];
 
 const pct = (max: number) => z.number().positive().max(max);
 
+/** A price distance for each symbol. */
+const distances = z
+  .record(z.string().regex(/^[A-Z0-9._#-]{2,32}$/, 'Use a symbol such as XAUUSD'), z.number().positive().finite())
+  .refine((o) => Object.keys(o).length <= 100, 'At most 100 markets')
+  // One fixed order, because the database does not keep it.
+  .transform((o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1))));
+
 /** Risk limits. Percentages are of account equity (0.25 means 0.25%). */
 export const riskConfigSchema = z
   .object({
@@ -28,11 +35,9 @@ export const riskConfigSchema = z
     maxOpenTrades: z.number().int().min(1).max(20),
     maxCombinedRiskPct: pct(10),
     /** The owner's stop for an instrument, as a price distance from the entry. It replaces the stop in the signal. */
-    stopDistances: z
-      .record(z.string().regex(/^[A-Z0-9._#-]{2,32}$/, 'Use a symbol such as XAUUSD'), z.number().positive().finite())
-      .refine((o) => Object.keys(o).length <= 100, 'At most 100 markets')
-      // One fixed order, because the database does not keep it.
-      .transform((o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)))),
+    stopDistances: distances,
+    /** Profit, as a price distance from the entry, at which the stop moves to the entry. */
+    breakevenDistances: distances,
     /** How far the price may have moved past the entry of a "buy now" signal, as a percentage of the stop distance. */
     maxEntryDriftPctOfStop: pct(100),
     /** Market value of all trades together, as a multiple of equity. */
@@ -68,6 +73,7 @@ export const DEFAULT_RISK: RiskConfig = {
   maxOpenTrades: 2,
   maxCombinedRiskPct: 0.5,
   stopDistances: { XAUUSD: 9, BTCUSD: 350 },
+  breakevenDistances: { XAUUSD: 10, BTCUSD: 500 },
   maxSpreadPctOfStop: 20,
   maxEntryDriftPctOfStop: 25,
   maxLeverage: 10,

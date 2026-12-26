@@ -33,6 +33,18 @@ export function stopPlan(s: SignalLevels, distances: Record<string, number>, ent
   return { own: true, distance: own, stop: entry === null || !s.direction ? null : tidy(entry + (s.direction === 'BUY' ? -own : own)) };
 }
 
+/**
+ * The entry price, once a trade has been far enough in profit to move its stop there. Null when the stop stays.
+ * `price` is what the position could be closed at now: the bid for a buy, the ask for a sell.
+ * A stop that already protects the entry or more is never moved back.
+ */
+export function breakevenStop(p: { instrument: string; direction: 'BUY' | 'SELL'; entry: number; stop: number | null; price: number }, distances: Record<string, number>): number | null {
+  const after = Object.hasOwn(distances, p.instrument) ? distances[p.instrument]! : null;
+  const sign = p.direction === 'BUY' ? 1 : -1;
+  if (after === null || !(tidy((p.price - p.entry) * sign) >= after)) return null;
+  return p.stop !== null && (p.stop - p.entry) * sign >= 0 ? null : p.entry;
+}
+
 /** Distance to the nearest take profit. */
 export const targetDistance = (entry: number, targets: number[]): number | null => (targets.length ? tidy(Math.min(...targets.map((t) => Math.abs(t - entry)))) : null);
 

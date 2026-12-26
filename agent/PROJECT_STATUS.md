@@ -23,6 +23,7 @@ Runs before every order, once an account exists: everything below.
 | Requirement | State |
 |---|---|
 | Own stop: gold 9, Bitcoin 350 from the entry, more markets can be added. The signal's stop stays in the history | Done |
+| Breakeven: the stop moves to the entry at 100 pips profit on gold (10 dollars, 1 pip taken as 0.10) and 500 points on Bitcoin. Adjustable for each market. Never moves a stop back | Rule and settings done. Moves real stops from Phase 7, when there are trades |
 | Question for you when the nearest target is closer than the stop, or the market has no stop distance | Done |
 | Position size from equity, stop, contract size, tick value, commission and slippage. Always rounded down; no trade when the smallest one is too large | Done |
 | Limits: 0.25% per trade, 0.5% for all open trades, 1% a day, 2 open trades, leverage 10, spread, late entry. All adjustable | Done |
@@ -38,7 +39,7 @@ Runs before every order, once an account exists: everything below.
 
 | Check | Result |
 |---|---|
-| All API, engine and database tests, 56 of them for the risk engine | 320 passed |
+| All API, engine and database tests, 59 of them for the risk engine | 323 passed |
 | Browser test, including stop distances, size calculator and daily lock | 1 passed |
 | Upgrade of a database from before Phase 6 | Settings kept, new limits added |
 

@@ -71,11 +71,15 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   // The owner's stop distances, a market added to them, and the size they lead to.
   await expect(page.getByLabel('Stop distance for XAUUSD')).toHaveValue('9');
   await expect(page.getByLabel('Stop distance for BTCUSD')).toHaveValue('350');
+  await expect(page.getByLabel('Breakeven for XAUUSD')).toHaveValue('10');
+  await expect(page.getByLabel('Breakeven for BTCUSD')).toHaveValue('500');
   await page.getByRole('button', { name: 'Add a market' }).click();
   await page.getByRole('textbox', { name: 'Market', exact: true }).last().fill('xagusd');
   await page.getByLabel('Stop distance', { exact: true }).fill('0.6');
   await page.getByRole('button', { name: 'Save limits' }).click();
   await expect(page.getByLabel('Stop distance for XAGUSD')).toHaveValue('0.6');
+  await expect(page.getByLabel('Breakeven for XAGUSD')).toHaveValue('');
+  await expect(page.getByText('9, breakeven at +10')).toBeVisible();
   const sizes = page.getByRole('region', { name: 'Position size' });
   await sizes.getByLabel('Account balance (USD)').fill('1000');
   await expect(sizes.getByText('That needs a balance of at least $3,600')).toBeVisible();

@@ -1,4 +1,4 @@
-import { DEFAULT_RISK, sizePosition, stopPlan, USUAL_CONTRACTS, type SignalLevels } from '@agent/shared';
+import { breakevenStop, DEFAULT_RISK, riskConfigSchema, sizePosition, stopPlan, USUAL_CONTRACTS, type SignalLevels } from '@agent/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { transaction } from '../src/db/index.js';
 import { nextReset, RiskEngine } from '../src/risk/engine.js';
@@ -34,6 +34,31 @@ describe('stop distance', () => {
     expect(stopPlan({ ...gold, instrument: 'BTCUSD', direction: 'SELL', entryMin: 47455, entryMax: 47455 }, d)).toEqual({ own: true, distance: 350, stop: 47805 });
     expect(stopPlan({ ...gold, entryMin: null, entryMax: null }, d)).toEqual({ own: true, distance: 9, stop: null });
     expect(stopPlan({ ...gold, instrument: 'EURUSD', entryMin: 1.085, entryMax: 1.085, stopLoss: 1.082 }, d)).toEqual({ own: false, distance: 0.003, stop: 1.082 });
+  });
+});
+
+describe('breakeven', () => {
+  const d = DEFAULT_RISK.breakevenDistances;
+  const buy = { instrument: 'XAUUSD', direction: 'BUY' as const, entry: 4320, stop: 4311, price: 4330 };
+  const sell = { instrument: 'BTCUSD', direction: 'SELL' as const, entry: 60000, stop: 60350, price: 59500 };
+  it('moves the stop to the entry after 100 pips on gold and 500 points on Bitcoin', () => {
+    expect(breakevenStop(buy, d)).toBe(4320);
+    expect(breakevenStop({ ...buy, price: 4329.99 }, d)).toBeNull();
+    expect(breakevenStop(sell, d)).toBe(60000);
+    expect(breakevenStop({ ...sell, price: 59500.01 }, d)).toBeNull();
+    expect(breakevenStop({ ...sell, price: 60600 }, d)).toBeNull();
+    expect(breakevenStop({ ...buy, entry: 4320.1, price: 4330.1 }, d)).toBe(4320.1); // no rounding noise
+  });
+  it('never moves a stop back, and leaves other markets and unusable prices alone', () => {
+    expect(breakevenStop({ ...buy, stop: 4320 }, d)).toBeNull();
+    expect(breakevenStop({ ...buy, stop: 4325, price: 4340 }, d)).toBeNull();
+    expect(breakevenStop({ ...sell, stop: 59800, price: 59000 }, d)).toBeNull();
+    expect(breakevenStop({ ...buy, stop: null }, d)).toBe(4320);
+    expect(breakevenStop({ ...buy, instrument: 'EURUSD' }, d)).toBeNull();
+    expect(breakevenStop({ ...buy, price: NaN }, d)).toBeNull();
+  });
+  it('refuses a distance of zero or less', () => {
+    for (const v of [0, -10]) expect(riskConfigSchema.safeParse({ ...DEFAULT_RISK, breakevenDistances: { XAUUSD: v } }).success).toBe(false);
   });
 });
 

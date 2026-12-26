@@ -6,7 +6,7 @@ import { Badge } from './ui';
 export function RiskSummary() {
   const { settings: { risk, controls }, trades } = useAgent().overview!;
   const rows = [['Risk per trade', `${risk.riskPerTradePct}%`], ['Daily loss limit', `${risk.maxDailyLossPct}%`], ['Combined open risk', `${risk.maxCombinedRiskPct}%`], ['Open trades', `${trades.openPositions} of ${risk.maxOpenTrades}`],
-    ...Object.entries(risk.stopDistances).slice(0, 4).map(([k, v]) => [`${k} stop`, `${v} from entry`])];
+    ...Object.entries(risk.stopDistances).slice(0, 4).map(([k, v]) => [`${k} stop`, risk.breakevenDistances[k] ? `${v}, breakeven at +${risk.breakevenDistances[k]}` : `${v} from entry`])];
   return (
     <div className="p-5">
       <p className="mb-3 flex items-center justify-between gap-4 text-dim">New trades {controls.emergencyStop ? <Badge tone="down">Stopped</Badge> : controls.dailyLockUntil ? <Badge tone="down">Locked</Badge> : controls.newTradingEnabled ? <Badge tone="up">Allowed</Badge> : <Badge tone="warn">Off</Badge>}</p>
