@@ -3,7 +3,7 @@ import type { Signal } from '@agent/shared';
 import { Pause, Play, RadioTower } from 'lucide-react';
 import Link from 'next/link';
 import { time } from '../../lib/api';
-import { entryText, Origin, statusLabel, Trade } from '../signal';
+import { entryText, Origin, statusLabel, StopText, Trade } from '../signal';
 import { answers, CHECKS, MOOD, moodOf, why, type Answer } from './data';
 
 const BOX: Record<Answer, string> = { yes: 'border-up/25 bg-up/8 text-up', ask: 'border-warn/60 bg-warn/12 text-warn', no: 'border-down/70 bg-down/15 text-down' };
@@ -18,7 +18,7 @@ export function Verdict({ signal: s }: { signal: Signal | null }) {
         {s ? (
           <>
             <div className="mt-3 flex items-center justify-between gap-3"><Trade s={s} /><span className="font-mono text-xs text-dim"><Origin s={s} /></span></div>
-            <dl className="mt-2 grid grid-cols-3 gap-2 font-mono text-xs">{[['entry', entryText(s)], ['stop', s.stopLoss ?? 'none'], ['target', s.takeProfit.join(', ') || 'none']].map(([k, v]) => <div key={k}><dt className="text-dim">{k}</dt><dd className="font-semibold break-words">{v}</dd></div>)}</dl>
+            <dl className="mt-2 grid grid-cols-3 gap-2 font-mono text-xs">{[['entry', entryText(s)], ['stop', <StopText key="stop" s={s} />], ['target', s.takeProfit.join(', ') || 'none']].map(([k, v]) => <div key={String(k)}><dt className="text-dim">{k}</dt><dd className="font-semibold break-words">{v}</dd></div>)}</dl>
             <p className="mt-3 border-t border-line pt-3 font-mono text-xs text-dim">checks on this signal <b className="float-right text-ink">{votes!.filter((v) => v === 'yes').length} of 12 passed</b></p>
           </>
         ) : <p className="mt-3 text-dim">These checks run on every signal.</p>}

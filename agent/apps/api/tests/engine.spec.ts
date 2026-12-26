@@ -2,14 +2,14 @@ import type { Source } from '@agent/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { SignalEngine } from '../src/signals/engine.js';
 import { listApprovals, listSignals, signalHistory } from '../src/signals/store.js';
-import { startApp } from './helpers.js';
+import { looseStops, startApp } from './helpers.js';
 
 let ctx: Awaited<ReturnType<typeof startApp>>;
 let engine: SignalEngine;
 let userId: string;
 let n = 0;
 
-beforeAll(async () => { ctx = await startApp(); });
+beforeAll(async () => { ctx = await startApp(); await looseStops(ctx.db); });
 afterAll(() => ctx.close());
 beforeEach(async () => {
   // A fresh schema per test would be slow; permanent tables cannot be emptied, so triggers are bypassed here only.

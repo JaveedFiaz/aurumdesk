@@ -36,6 +36,9 @@ export function Shell({ children }: { children: ReactNode }) {
         {overview?.settings.controls.emergencyStop && (
           <p role="status" className="mx-4 mt-3 rounded-xl border border-down/50 bg-down/15 px-4 py-2.5 font-semibold lg:mx-6">Emergency stop is active. No new trades can open.</p>
         )}
+        {overview?.settings.controls.dailyLockUntil && (
+          <p role="status" className="mx-4 mt-3 rounded-xl border border-down/50 bg-down/15 px-4 py-2.5 font-semibold lg:mx-6">Daily loss limit reached. New trading is locked. <Link href="/risk/" className="underline">See Risk management</Link></p>
+        )}
         <main className="flex-1 p-3 lg:p-4">
           {overview ? children : <p className="text-dim" role="status">{problem ?? 'Loading…'}</p>}
         </main>

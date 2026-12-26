@@ -1,6 +1,6 @@
 # Project status
 
-Updated 2026-12-25. Current state: **The dashboard has its new design. Phase 4, first part (chart pictures) built. Telegram can now be read with your own account; it needs a first sign-in by you.**
+Updated 2026-12-26. Current state: **Phase 6, the risk engine, is built and tested. Nothing trades yet: the engine gets its first account in Phase 7. Telegram needs a first sign-in by you.**
 
 | Phase | State |
 |---|---|
@@ -9,11 +9,38 @@ Updated 2026-12-25. Current state: **The dashboard has its new design. Phase 4, 
 | 3. Telegram | Built, with your own account or a bot. Tested against a stand-in. Not yet tested with real messages |
 | 4. YouTube audio and chart analysis | Chart pictures built. Livestream audio and video not started |
 | 5. WhatsApp forwarding | Dropped by the owner. Signals come from Telegram |
-| 6. Risk engine | Not started (signal lifetime and blocked instruments are applied; the other limits are only stored) |
-| 7. Paper trading | Not started |
+| 6. Risk engine | Built and tested with example accounts and prices. No account or Exness price is connected yet |
+| 7. Paper trading | Not started. Needs prices from Exness (owner's decision), so the price part of Phase 8 comes first |
 | 8. Exness demo | Not started, depends on Exness (see below) |
 | 9. Final dashboard | New design built for every page, with live charts. Account figures and real trades follow with Phases 7 and 8 |
 | 10. Reliability and deployment | Started: Docker, Windows scripts, restart recovery |
+
+## Phase 6: risk engine
+
+Applies now to every signal: your stop distances, the question about near targets, blocked instruments and signal lifetimes. Changing the limits judges waiting signals again.
+Runs before every order, once an account exists: everything below.
+
+| Requirement | State |
+|---|---|
+| Own stop: gold 9, Bitcoin 350 from the entry, more markets can be added. The signal's stop stays in the history | Done |
+| Question for you when the nearest target is closer than the stop, or the market has no stop distance | Done |
+| Position size from equity, stop, contract size, tick value, commission and slippage. Always rounded down; no trade when the smallest one is too large | Done |
+| Limits: 0.25% per trade, 0.5% for all open trades, 1% a day, 2 open trades, leverage 10, spread, late entry. All adjustable | Done |
+| Refused: no stop, expired, repeated or blocked signal, old price, closed market, price already past the stop or a target, unknown account values | Done |
+| Size never grows after a loss. Open risk and today's losses only make it smaller | Done |
+| Daily loss lock: new trading goes off, shown on every page, unlocked by you and only after the day has ended | Done |
+| Only prices and instruments from Exness | Done. Any other source is refused |
+| The database itself refuses an order without its own passed check, with a larger size, or while trading is off | Done |
+| Every check is stored with all its figures and cannot be changed | Done |
+| Cancel waiting orders at the daily lock, manage open trades, compare the live account | Phase 7, there are no orders yet |
+
+**Smallest balance for 0.01 lots at 0.25% risk:** about 3,600 dollars for gold with a stop of 9, and about 1,400 for Bitcoin with a stop of 350. This uses the usual contracts (100 ounces, 1 bitcoin). The Bitcoin contract is not confirmed for Exness. Real trades use the account's own values.
+
+| Check | Result |
+|---|---|
+| All API, engine and database tests, 56 of them for the risk engine | 320 passed |
+| Browser test, including stop distances, size calculator and daily lock | 1 passed |
+| Upgrade of a database from before Phase 6 | Settings kept, new limits added |
 
 ## Dashboard
 
@@ -31,7 +58,8 @@ Style chosen by the owner from a video of a futuristic animated terminal. Everyt
 
 - Works at 1440, 1100, 820 and 390 pixels. Movement stops when Windows is set to show fewer animations.
 - The gold in the wheel is PAXG, a token backed by gold, because Binance has no gold spot price. It differs a little from OANDA and Exness.
-- Chart prices are for viewing only and are never used for a trade.
+- **The owner wants Exness prices everywhere.** Exness offers no public price feed that the agent uses today, so these charts show OANDA and Binance until the Exness account is connected, and then change over.
+- Chart prices are for viewing only. The risk engine refuses any price that is not from Exness.
 - The PC contacts TradingView and Binance for prices. Neither receives signals or account data.
 - Trades running on Exness will be drawn on the live candles once Exness is connected (Phase 8).
 
@@ -137,11 +165,11 @@ The channel posts plans as chart pictures, for example: "Long above 48,050 / 48,
 | Requirement | Phase |
 |---|---|
 | Read the picture: instrument, timeframe, both sides, entry, stop and target from the drawn boxes and price labels | Done |
-| Keep a plan as "waiting". Trigger one side only after a break, a candle close ("cc", confirmed by the owner) and a retest | 6 and 7. The order proposed to the owner: a candle closes beyond the level, price returns to it, then enter. To be confirmed before it is built |
-| **Wider stop on BTCUSD: 350 points from the entry by default** (confirmed by the owner, range 300 to 400, 1 point taken as 1 dollar), instead of the chart's stop (58 on this chart). The original stop stays in the history | 6 |
-| **Stop on gold (XAUUSD): 8 to 10 dollars from the entry** (stated by the owner). Default 9, the middle, adjustable in Risk management | 6 |
-| Stop distance for other instruments | 6. Not decided yet. Without one, the signal needs approval |
-| A wider stop means a smaller position, so the money at risk stays within the limits | 6 |
+| Keep a plan as "waiting". Trigger one side only after a break, a candle close ("cc", confirmed by the owner) and a retest | 7. The order proposed to the owner: a candle closes beyond the level, price returns to it, then enter. The risk engine accepts a trade only at the entry; the trigger itself is built in Phase 7 |
+| **Wider stop on BTCUSD: 350 points from the entry by default** (confirmed by the owner, range 300 to 400, 1 point taken as 1 dollar), instead of the chart's stop (58 on this chart). The original stop stays in the history | Done |
+| **Stop on gold (XAUUSD): 8 to 10 dollars from the entry** (stated by the owner). Default 9, the middle, adjustable in Risk management | Done |
+| Stop distance for other instruments | Done: add a market in Risk management. Without one, the signal needs approval |
+| A wider stop means a smaller position, so the money at risk stays within the limits | Done |
 
 Until then, written plans of this kind always need approval and are never marked "Clear".
 
@@ -153,7 +181,7 @@ Until then, written plans of this kind always need approval and are never marked
 - With a bot, groups are not read, because any member could post a signal. With your account, only administrators count.
 - The rules read English. Other languages need the AI reader; without it they go to approval or are logged as not understood.
 - Messages are handled one at a time, in order. A slow AI answer delays the next message by up to about a minute.
-- Symbols are not yet checked against what Exness offers (Phase 8), and prices are not compared with the market (Phase 6).
+- Symbols are not yet checked against what Exness offers (Phase 8). Signals are compared with the market price just before a trade, not when they arrive.
 - Updates to open positions are only recorded until Phase 7.
 - Demo auto trading and "New trading" are refused until paper trading exists (Phase 7).
 - No password reset or extra-user screen yet.
@@ -167,6 +195,7 @@ Until then, written plans of this kind always need approval and are never marked
 | Checking Phase 2 | 10-20 real messages, including updates and cancellations. Optional: an Anthropic API key, entered in Settings |
 | Finishing Phase 3 | Sign in under Signal sources with your own Telegram account and choose the signal chat. Steps are in docs/TELEGRAM.md |
 | Phase 4 | Permission from the channel owner to process the stream, or recordings you are allowed to use |
+| Phase 7 | Exness prices: MetaTrader 5 on your PC, signed in by you to a demo account. The agent never needs the password |
 | Phase 8 | Exness's written answer on whether your account can use the Trading API, whether demo accounts can, and whether AI-assisted automation is allowed |
 
 Exness API access is unconfirmed. Secondary sources conflict, and one says it is limited to certain countries.

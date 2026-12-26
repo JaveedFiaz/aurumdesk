@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+export * from './risk.js';
 export * from './signals.js';
 
 /** Modes the running system can be in. LIVE is deliberately not a member. */
@@ -26,6 +27,18 @@ export const riskConfigSchema = z
     maxDailyLossPct: pct(10),
     maxOpenTrades: z.number().int().min(1).max(20),
     maxCombinedRiskPct: pct(10),
+    /** The owner's stop for an instrument, as a price distance from the entry. It replaces the stop in the signal. */
+    stopDistances: z
+      .record(z.string().regex(/^[A-Z0-9._#-]{2,32}$/, 'Use a symbol such as XAUUSD'), z.number().positive().finite())
+      .refine((o) => Object.keys(o).length <= 100, 'At most 100 markets')
+      // One fixed order, because the database does not keep it.
+      .transform((o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)))),
+    /** How far the price may have moved past the entry of a "buy now" signal, as a percentage of the stop distance. */
+    maxEntryDriftPctOfStop: pct(100),
+    /** Market value of all trades together, as a multiple of equity. */
+    maxLeverage: z.number().min(1).max(100),
+    /** Hour at which a new trading day starts. */
+    dailyResetHourUtc: z.number().int().min(0).max(23),
     /** Maximum spread as a percentage of the entry-to-stop distance. */
     maxSpreadPctOfStop: pct(100),
     /** A signal to enter at market is too old after this. */
@@ -54,7 +67,11 @@ export const DEFAULT_RISK: RiskConfig = {
   maxDailyLossPct: 1,
   maxOpenTrades: 2,
   maxCombinedRiskPct: 0.5,
+  stopDistances: { XAUUSD: 9, BTCUSD: 350 },
   maxSpreadPctOfStop: 20,
+  maxEntryDriftPctOfStop: 25,
+  maxLeverage: 10,
+  dailyResetHourUtc: 0,
   marketSignalMinutes: 15,
   pendingSignalHours: 24,
   blockedInstruments: [],
@@ -67,6 +84,8 @@ export interface Controls {
   newTradingEnabled: boolean;
   /** Latched: must be released explicitly by the owner. */
   emergencyStop: boolean;
+  /** Set after the daily loss limit: new trading stays off, and can be unlocked from this time. Null when not locked. */
+  dailyLockUntil: string | null;
 }
 
 export interface SystemSettings {

@@ -49,3 +49,6 @@ Two sources, both for viewing only. The agent must take prices for trading from 
 - **`GET /api/market`** serves candles of 8 markets from Binance's public market data (`MARKET_DATA_URL`, no key). The server asks only while an Overview page is open, once for all of them, and at most every 1.5 seconds.
 
 The wheel and the live candles are drawn on canvas in `apps/web/components/terminal`. The 12 checks are the reason codes of the signal engine; the dashboard decides nothing itself.
+- **Risk engine** (`apps/api/src/risk/`): `gate.ts` holds every rule as one pure function. `engine.ts` gathers the figures, records the check and handles the daily loss lock. Call `observe()` with each new equity figure, and `check()` in the same transaction that inserts the order.
+- **The `guard_order` trigger** repeats the most important rules in the database: an order needs its own passed check, at most a minute old, for an Exness instrument, while new trading is on.
+- **`packages/shared/src/risk.ts`** has the stop and size calculation. The API and the dashboard use the same code.

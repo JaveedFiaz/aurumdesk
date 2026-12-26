@@ -9,6 +9,7 @@ interface Row {
   monitoring_enabled: boolean;
   new_trading_enabled: boolean;
   emergency_stop: boolean;
+  daily_lock_until: Date | null;
   risk: unknown;
   updated_at: Date;
 }
@@ -19,6 +20,7 @@ const toSettings = (r: Row): SystemSettings => ({
     monitoringEnabled: r.monitoring_enabled,
     newTradingEnabled: r.new_trading_enabled,
     emergencyStop: r.emergency_stop,
+    dailyLockUntil: r.daily_lock_until?.toISOString() ?? null,
   },
   // Parsed on every read: a corrupted risk row must stop the system, not be used.
   risk: riskConfigSchema.parse(r.risk),
@@ -31,7 +33,7 @@ export async function getSettings(q: Queryable): Promise<SystemSettings> {
   return toSettings(rows[0]);
 }
 
-const NOT_AVAILABLE = 'There is no execution engine yet: trading needs the risk engine and paper trading (Phases 6 and 7).';
+const NOT_AVAILABLE = 'There is no execution engine yet: trading needs paper trading (Phase 7).';
 
 export class SettingsService {
   constructor(
@@ -50,8 +52,8 @@ export class SettingsService {
       if (!result) return { settings: current };
       const { mode, controls: c, risk } = result.next;
       const updated = await tx.query<Row>(
-        `UPDATE settings SET mode=$1, monitoring_enabled=$2, new_trading_enabled=$3, emergency_stop=$4, risk=$5, updated_at=now() RETURNING *`,
-        [mode, c.monitoringEnabled, c.newTradingEnabled, c.emergencyStop, risk],
+        `UPDATE settings SET mode=$1, monitoring_enabled=$2, new_trading_enabled=$3, emergency_stop=$4, risk=$5, daily_lock_until=$6, updated_at=now() RETURNING *`,
+        [mode, c.monitoringEnabled, c.newTradingEnabled, c.emergencyStop, risk, c.dailyLockUntil],
       );
       return { settings: toSettings(updated.rows[0]!), log: await writeAudit(tx, result.audit) };
     });
@@ -95,10 +97,31 @@ export class SettingsService {
     return this.change((s) => {
       if (s.controls.newTradingEnabled === enabled) return null;
       if (enabled && s.controls.emergencyStop) throw new HttpError(409, 'Release the emergency stop before enabling new trading.');
+      if (enabled && s.controls.dailyLockUntil) throw new HttpError(409, 'New trading is locked after the daily loss limit. Unlock it in Risk management first.');
       if (enabled && !this.executionAvailable) throw new HttpError(409, NOT_AVAILABLE);
       return {
         next: { ...s, controls: { ...s.controls, newTradingEnabled: enabled } },
         audit: { level: 'WARN', category: 'CONTROL', event: enabled ? 'NEW_TRADING_ENABLED' : 'NEW_TRADING_DISABLED', message: `New trading ${enabled ? 'enabled' : 'disabled'}`, actorId },
+      };
+    });
+  }
+
+  /** The daily loss limit was reached. Open positions keep their stops and targets. */
+  lockDay(until: Date, data: Record<string, unknown>) {
+    return this.change((s) => s.controls.dailyLockUntil ? null : {
+      next: { ...s, controls: { ...s.controls, dailyLockUntil: until.toISOString(), newTradingEnabled: false } },
+      audit: { level: 'ERROR', category: 'RISK', event: 'DAILY_LOCK', message: 'Daily loss limit reached: new trading is locked', data: { ...data, until: until.toISOString() } },
+    });
+  }
+
+  unlockDay(actorId: string) {
+    return this.change((s) => {
+      const until = s.controls.dailyLockUntil;
+      if (!until) return null;
+      if (Date.parse(until) > Date.now()) throw new HttpError(409, 'The trading day has not ended yet, so the lock stays.');
+      return {
+        next: { ...s, controls: { ...s.controls, dailyLockUntil: null } },
+        audit: { level: 'WARN', category: 'RISK', event: 'DAILY_LOCK_RELEASED', message: 'Daily loss lock released: new trading stays off until you turn it on', actorId },
       };
     });
   }

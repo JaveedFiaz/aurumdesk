@@ -68,7 +68,23 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   await expect(page.getByText('Risk limits saved.')).toBeVisible();
   await page.reload();
   await expect(page.getByLabel('Combined open risk')).toHaveValue('0.75');
-  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/risk.png` });
+  // The owner's stop distances, a market added to them, and the size they lead to.
+  await expect(page.getByLabel('Stop distance for XAUUSD')).toHaveValue('9');
+  await expect(page.getByLabel('Stop distance for BTCUSD')).toHaveValue('350');
+  await page.getByRole('button', { name: 'Add a market' }).click();
+  await page.getByRole('textbox', { name: 'Market', exact: true }).last().fill('xagusd');
+  await page.getByLabel('Stop distance', { exact: true }).fill('0.6');
+  await page.getByRole('button', { name: 'Save limits' }).click();
+  await expect(page.getByLabel('Stop distance for XAGUSD')).toHaveValue('0.6');
+  const sizes = page.getByRole('region', { name: 'Position size' });
+  await sizes.getByLabel('Account balance (USD)').fill('1000');
+  await expect(sizes.getByText('That needs a balance of at least $3,600')).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/risk.png`, fullPage: true });
+  await sizes.getByLabel('Account balance (USD)').fill('10000');
+  await expect(sizes.getByText('0.02 lots')).toBeVisible();
+  await sizes.getByLabel('Market').selectOption('BTCUSD');
+  await expect(sizes.getByText('0.07 lots')).toBeVisible();
+  await expect(sizes.getByText('$24.50')).toBeVisible();
 
   // Trading cannot be switched on before an engine exists.
   await page.getByRole('switch', { name: 'New trading' }).click();
@@ -86,7 +102,7 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
     await page.getByRole('button', { name: 'Read message' }).click();
     await expect(page.locator('form').getByRole('status')).toHaveText(expected, { timeout: 12_000 });
   };
-  await read('Gold buy now 4320 SL 4315 TP 4325 4330', 'New trade: buy XAUUSD, entry now, 4320, stop 4315, target 4325, 4330');
+  await read('Gold buy now 4320 SL 4315 TP 4335 4345', 'New trade: buy XAUUSD, entry now, 4320, stop 4315, target 4335, 4345');
   await read('Gold is looking bullish today', 'Commentary, no instruction');
   await read('Buy now 1.0850 SL 1.0820 TP 1.0900', 'New trade: buy instrument unclear, entry now, 1.085, stop 1.082, target 1.09');
   await expect(page.getByRole('row')).toHaveCount(3);
@@ -110,6 +126,7 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   await page.getByRole('link', { name: 'Live signals' }).click();
   await page.getByLabel('Instrument').fill('xauusd');
   await expect(page.getByRole('row')).toHaveCount(2);
+  await expect(page.getByRole('cell', { name: '4311 signal says 4318' })).toBeVisible();
   await page.getByRole('button', { name: 'Buy XAUUSD' }).click();
   await expect(page.getByText('stop 4315 → 4318')).toBeVisible();
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/signals.png`, fullPage: true });
@@ -180,6 +197,8 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   await page.getByRole('link', { name: /^Approvals/ }).click();
   const plan = page.getByRole('article', { name: 'BUY BTCUSD' });
   await expect(plan.getByText('Conditions on the chart:')).toBeVisible();
+  await expect(plan.getByText('60281.2')).toBeVisible(); // 350 below the entry of 60631.2
+  await expect(plan.getByText('signal says 60552.4')).toBeVisible();
   await expect.poll(() => plan.getByRole('img').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(500);
   if (process.env.SHOTS) await plan.screenshot({ path: `${process.env.SHOTS}/chart-approval.png` });
 
@@ -218,7 +237,7 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
     INSERT INTO positions (environment, instrument_id, direction, volume_opened, volume_open, entry_price, stop_loss, take_profit, realized_pnl, opened_at, closed_at)
     SELECT 'PAPER', i.id, 'BUY', 0.02, CASE WHEN n = 5 THEN 0.02 ELSE 0 END, 4320, 4311, '{4335}', CASE n WHEN 1 THEN 30 WHEN 2 THEN -18 WHEN 3 THEN 12 WHEN 4 THEN 8 ELSE 0 END, now() - interval '1 day', CASE WHEN n < 5 THEN now() - (6 - n) * interval '1 hour' END
     FROM i, generate_series(1, 5) n`);
-  await db.end();
+  await db.query("UPDATE settings SET daily_lock_until = now() + interval '1 hour'");
   await small.setViewportSize({ width: 1440, height: 900 });
   await small.goto('/history/');
   await expect(small.getByRole('row')).toHaveCount(5);
@@ -236,6 +255,20 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   await expect(small.getByRole('heading', { name: 'Positions', level: 1 })).toBeVisible();
   await expect(small.getByRole('dialog', { name: 'Menu' })).toBeHidden();
   await small.close();
+
+  // The daily loss lock: shown everywhere, and only released after the day has ended.
+  await page.reload();
+  await expect(page.getByText('Daily loss limit reached. New trading is locked.')).toBeVisible();
+  await page.getByRole('link', { name: 'See Risk management' }).click();
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('has not ended yet');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/lock.png` });
+  await db.query("UPDATE settings SET daily_lock_until = now() - interval '1 second'");
+  await db.end();
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await expect(page.getByText('New trading is locked.')).toBeHidden();
+  await page.getByRole('link', { name: 'Overview' }).click();
+  await expect(page.getByRole('region', { name: 'Decision journal' }).getByRole('button', { name: /XAGUSD/ })).toBeVisible();
 
   // A flood of events, as after a long outage, does not flood the agent with requests.
   let asked = 0;

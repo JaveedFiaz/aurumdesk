@@ -2,7 +2,7 @@
 import { SIGNAL_STATUSES, SOURCES, type Message, type Signal, type SignalEvent, type SignalLevels, type SignalStatus } from '@agent/shared';
 import { Fragment, useState, type FormEvent } from 'react';
 import { useAgent, useLive } from '../../components/session';
-import { entryText, eventText, Origin, Picture, Quote, Reasons, SOURCE_LABEL, Status, statusLabel, Trade } from '../../components/signal';
+import { entryText, eventText, Origin, Picture, Quote, Reasons, SOURCE_LABEL, Status, statusLabel, StopText, Trade } from '../../components/signal';
 import { api, errorText, time } from '../../lib/api';
 
 export default function SignalsPage() {
@@ -111,7 +111,7 @@ function Feed() {
                   <tr className="cursor-pointer border-t border-line/60 tabular-nums transition-colors hover:bg-raised/50 [&>td]:px-5 [&>td]:py-3" onClick={() => setOpen(open === s.id ? null : s.id)}>
                     <td className="whitespace-nowrap text-dim">{time(s.signalledAt)}</td><td><Origin s={s} /></td>
                     <td><button aria-expanded={open === s.id} className="hover:underline"><Trade s={s} /></button></td>
-                    <td className="whitespace-nowrap">{entryText(s)}</td><td>{s.stopLoss ?? 'none'}</td><td>{s.takeProfit.join(', ') || 'none'}</td>
+                    <td className="whitespace-nowrap">{entryText(s)}</td><td><StopText s={s} /></td><td>{s.takeProfit.join(', ') || 'none'}</td>
                     <td>{Math.round(s.confidence * 100)}%</td><td><Status status={s.status} /></td>
                   </tr>
                   {open === s.id && <tr><td colSpan={8} className="bg-ground/40 p-5"><Detail s={s} /></td></tr>}
@@ -129,7 +129,7 @@ function Feed() {
 const TITLES: Record<string, string> = {
   NEW_TRADE: 'Received', ENTRY_UPDATE: 'Entry update', SL_UPDATE: 'Stop update', TP_UPDATE: 'Target update', PARTIAL_CLOSE: 'Partial close', CLOSE_TRADE: 'Closed', CANCEL_SIGNAL: 'Cancelled', STATUS_CHANGE: 'Status change',
 };
-const WHY: Record<string, string> = { approved: 'Approved', rejected: 'Rejected', edited: 'Message edited' };
+const WHY: Record<string, string> = { approved: 'Approved', rejected: 'Rejected', edited: 'Message edited', limits: 'Your limits changed' };
 type Snapshot = { levels: SignalLevels; status: SignalStatus };
 
 function changes(e: SignalEvent): string {

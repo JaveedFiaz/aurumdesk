@@ -43,6 +43,8 @@ describe('database', () => {
   });
 
   it('cannot hold a live order, an order without a stop, or the same execution twice', async () => {
+    // The guard that asks for a risk check is tested in risk.spec.ts. Here the table's own rules are.
+    await db.query('ALTER TABLE orders DISABLE TRIGGER orders_guard');
     const { rows } = await db.query("INSERT INTO instruments (broker, symbol) VALUES ('test','XAUUSD') RETURNING id");
     const order = (key: string, env: string, stop: number | null) => db.query(
       `INSERT INTO orders (execution_key, environment, instrument_id, direction, type, volume, stop_loss, status)
@@ -52,6 +54,8 @@ describe('database', () => {
     await order('a', 'DEMO', 4315);
     await expect(order('a', 'DEMO', 4315)).rejects.toThrow(/duplicate key/);
     await expect(db.query('DELETE FROM orders')).rejects.toThrow(/not allowed/);
+    await db.query('ALTER TABLE orders ENABLE TRIGGER orders_guard');
+    await expect(order('b', 'DEMO', 4315)).rejects.toThrow(/New trading is not allowed/);
   });
 
   it('cannot be put in live mode or trade during an emergency stop', async () => {

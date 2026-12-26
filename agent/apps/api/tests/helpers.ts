@@ -32,6 +32,10 @@ export async function startApp(opts: { executionAvailable?: boolean; redisUrl?: 
   return { app, db, bus, close: async () => { await app.close(); bus.close(); await db.end(); } };
 }
 
+/** Stop distances so small that they never raise a question. For tests about messages, not about risk. */
+export const looseStops = (db: Awaited<ReturnType<typeof freshDb>>) =>
+  db.query(`UPDATE settings SET risk = risk || '{"stopDistances":{"XAUUSD":1,"XAGUSD":0.01,"EURUSD":0.0001,"BTCUSD":1}}'`);
+
 export function client(app: FastifyInstance, cookie = '') {
   return async (method: 'GET' | 'POST' | 'PUT', url: string, body?: unknown, headers: Record<string, string> = {}) => {
     const res = await app.inject({

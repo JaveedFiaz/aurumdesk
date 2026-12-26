@@ -8,6 +8,7 @@ import type { Db } from '../db/index.js';
 import { HttpError } from '../errors.js';
 import type { MarketFeed } from '../market.js';
 import { getSettings, type SettingsService } from '../settings.js';
+import type { SignalEngine } from '../signals/engine.js';
 import { checkInfrastructure, listIntegrations } from '../status.js';
 
 const toggle = z.object({ enabled: z.boolean() }).strict();
@@ -18,7 +19,7 @@ const logQuery = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(100),
 });
 
-export function systemRoutes(app: FastifyInstance, d: { db: Db; bus: Bus; settings: SettingsService; market: MarketFeed }) {
+export function systemRoutes(app: FastifyInstance, d: { db: Db; bus: Bus; settings: SettingsService; market: MarketFeed; engine: SignalEngine }) {
   const viewer = { preHandler: requireRole('VIEWER') };
   const trader = { preHandler: requireRole('TRADER') };
   const owner = { preHandler: requireRole('OWNER') };
@@ -82,7 +83,12 @@ export function systemRoutes(app: FastifyInstance, d: { db: Db; bus: Bus; settin
     return d.settings.setMode(mode, req.user!.id);
   });
 
-  app.put('/api/settings/risk', owner, (req) => d.settings.setRisk(riskConfigSchema.parse(req.body), req.user!.id));
+  app.put('/api/settings/risk', owner, async (req) => {
+    const saved = await d.settings.setRisk(riskConfigSchema.parse(req.body), req.user!.id);
+    await d.engine.recheck();
+    return saved;
+  });
+  app.post('/api/controls/daily-lock/release', owner, (req) => d.settings.unlockDay(req.user!.id));
 
   app.put('/api/controls/monitoring', trader, (req) => d.settings.setMonitoring(toggle.parse(req.body).enabled, req.user!.id));
   app.put('/api/controls/new-trading', trader, (req) => d.settings.setNewTrading(toggle.parse(req.body).enabled, req.user!.id));

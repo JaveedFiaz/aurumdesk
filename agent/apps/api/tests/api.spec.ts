@@ -124,7 +124,7 @@ describe('settings and controls', () => {
     const { api } = await ownerClient(app);
     expect((await api('PUT', '/api/controls/new-trading', { enabled: true })).body.controls.newTradingEnabled).toBe(true);
     const stopped = (await api('POST', '/api/controls/emergency-stop')).body.controls;
-    expect(stopped).toEqual({ monitoringEnabled: true, newTradingEnabled: false, emergencyStop: true });
+    expect(stopped).toEqual({ monitoringEnabled: true, newTradingEnabled: false, emergencyStop: true, dailyLockUntil: null });
     expect((await api('PUT', '/api/controls/new-trading', { enabled: true })).status).toBe(409);
     expect((await api('POST', '/api/controls/emergency-stop/release')).body.controls.newTradingEnabled).toBe(false);
   });

@@ -1,5 +1,15 @@
+import { stopPlan, type ExtractedEvent, type Reason, type SignalLevels, type SignalStatus, type Source } from '@agent/shared';
+import { useAgent } from './session';
 import { Badge, type Tone } from './ui';
-import type { ExtractedEvent, Reason, SignalLevels, SignalStatus, Source } from '@agent/shared';
+
+const LIVE: SignalStatus[] = ['PENDING', 'NEEDS_APPROVAL', 'APPROVED'];
+/** The stop a trade would get, with the channel's own stop below it when they differ. */
+export function StopText({ s }: { s: SignalLevels & { status: SignalStatus } }) {
+  const { stopDistances } = useAgent().overview!.settings.risk;
+  const plan = stopPlan(s, stopDistances);
+  if (!plan.own || s.stopLoss === null || !LIVE.includes(s.status)) return <>{s.stopLoss ?? 'none'}</>;
+  return <>{plan.stop ?? `${plan.distance} from entry`}{plan.stop !== s.stopLoss && <span className="block text-xs font-normal text-dim">signal says {s.stopLoss}</span>}</>;
+}
 
 export const SOURCE_LABEL: Record<Source, string> = { TELEGRAM: 'Telegram', YOUTUBE: 'YouTube', WHATSAPP: 'WhatsApp', REPLAY: 'Test' };
 

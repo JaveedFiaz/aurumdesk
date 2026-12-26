@@ -1,8 +1,8 @@
 'use client';
-import type { Approval, Signal, SignalEdit } from '@agent/shared';
+import { stopPlan, type Approval, type Signal, type SignalEdit } from '@agent/shared';
 import { useState } from 'react';
 import { useAgent, useLive } from '../../components/session';
-import { entryText, eventText, Picture, Quote, Reasons, SOURCE_LABEL, Trade } from '../../components/signal';
+import { entryText, eventText, Picture, Quote, Reasons, SOURCE_LABEL, StopText, Trade } from '../../components/signal';
 import { api, errorText, time } from '../../lib/api';
 
 export default function ApprovalsPage() {
@@ -43,8 +43,17 @@ function toEdit(f: Form): SignalEdit {
   };
 }
 
+/** Says so when the stop typed here will be replaced by the owner's distance. */
+function OwnStop({ form }: { form: Form }) {
+  const { stopDistances } = useAgent().overview!.settings.risk;
+  const n = (v: string) => (Number(v) > 0 ? Number(v) : null);
+  const plan = stopPlan({ instrument: form.instrument.trim().toUpperCase(), direction: (form.direction || null) as SignalEdit['direction'], entryType: (form.entryType || null) as SignalEdit['entryType'],
+    entryMin: n(form.entryMin) ?? n(form.entryMax), entryMax: n(form.entryMax) ?? n(form.entryMin), stopLoss: n(form.stopLoss), takeProfit: [] }, stopDistances);
+  return plan.own && <p className="col-span-full text-dim">The trade uses your stop distance of {plan.distance}{plan.stop !== null && `, so the stop is ${plan.stop}`}. The stop above stays in the history.</p>;
+}
+
 function Card({ a, reload }: { a: Approval; reload: () => Promise<void> }) {
-  const { user } = useAgent();
+  const { user, overview } = useAgent();
   const s = a.signal;
   const original = s && toForm(s);
   const [form, setForm] = useState<Form | null>(s && s.reasons.some((r) => r.level === 'FIX') ? original : null);
@@ -79,8 +88,8 @@ function Card({ a, reload }: { a: Approval; reload: () => Promise<void> }) {
       </div>
       {s && !form && (
         <dl className="mt-4 flex flex-wrap gap-x-8 gap-y-2 tabular-nums">
-          {[['Entry', entryText(s)], ['Stop', s.stopLoss ?? 'none'], ['Target', s.takeProfit.join(', ') || 'none'], ['Reading certainty', `${Math.round(s.confidence * 100)}%`]].map(([k, v]) => <div key={k}><dt className="text-dim">{k}</dt><dd>{v}</dd></div>)}
-          <div><dt className="text-dim">Risk</dt><dd className="text-dim">Calculated from Phase 6</dd></div>
+          {[['Entry', entryText(s)], ['Stop', <StopText key="stop" s={s} />], ['Target', s.takeProfit.join(', ') || 'none'], ['Reading certainty', `${Math.round(s.confidence * 100)}%`]].map(([k, v]) => <div key={String(k)}><dt className="text-dim">{k}</dt><dd>{v}</dd></div>)}
+          <div><dt className="text-dim">Risk</dt><dd>at most {overview!.settings.risk.riskPerTradePct}% of equity</dd></div>
         </dl>
       )}
       {form && (
@@ -89,6 +98,7 @@ function Card({ a, reload }: { a: Approval; reload: () => Promise<void> }) {
           <label>Direction<select className="field mt-1" value={form.direction} onChange={(e) => setForm({ ...form, direction: e.target.value })}><option value="">Choose</option><option value="BUY">Buy</option><option value="SELL">Sell</option></select></label>
           <label>Entry type<select className="field mt-1" value={form.entryType} onChange={(e) => setForm({ ...form, entryType: e.target.value })}><option value="">Choose</option><option value="MARKET">Now</option><option value="LIMIT">Limit order</option><option value="STOP">Stop order</option></select></label>
           {field('entryMin', 'Entry from')}{field('entryMax', 'Entry to')}{field('stopLoss', 'Stop loss')}{field('takeProfit', 'Take profit')}
+          <OwnStop form={form} />
         </fieldset>
       )}
       {!s && (

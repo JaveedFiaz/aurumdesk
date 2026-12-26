@@ -7,7 +7,7 @@ import { LogList } from '../components/log-table';
 import { MarketChart } from '../components/market-chart';
 import { RiskSummary } from '../components/risk-summary';
 import { useAgent, useLive } from '../components/session';
-import { entryText, eventText, Reasons, Trade } from '../components/signal';
+import { entryText, eventText, Reasons, StopText, Trade } from '../components/signal';
 import { Count } from '../components/terminal/canvas';
 import { useMarkets } from '../components/terminal/data';
 import { Journal, Verdict } from '../components/terminal/decisions';
@@ -108,7 +108,7 @@ function Panel({ title, href, link = 'View all', className = '', children }: { t
 
 const Levels = ({ s }: { s: Signal }) => (
   <dl className="mt-2 grid grid-cols-3 gap-2 tabular-nums">
-    {[['Entry', entryText(s)], ['Stop', s.stopLoss ?? 'none'], ['Target', s.takeProfit.join(', ') || 'none']].map(([k, v]) => <div key={k} className="min-w-0"><dt className="text-xs text-dim">{k}</dt><dd className="font-medium break-words">{v}</dd></div>)}
+    {[['Entry', entryText(s)], ['Stop', <StopText key="stop" s={s} />], ['Target', s.takeProfit.join(', ') || 'none']].map(([k, v]) => <div key={String(k)} className="min-w-0"><dt className="text-xs text-dim">{k}</dt><dd className="font-medium break-words">{v}</dd></div>)}
   </dl>
 );
 

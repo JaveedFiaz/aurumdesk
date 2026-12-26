@@ -86,8 +86,9 @@ export async function buildApp({ config, db, bus, executionAvailable = false, lo
   });
 
   authRoutes(app, auth);
-  systemRoutes(app, { market: new MarketFeed(config.MARKET_DATA_URL), db, bus, settings: new SettingsService(db, bus, executionAvailable) });
-  signalRoutes(app, { config, db, bus, engine: new SignalEngine(db, bus), wake, aiBaseUrl });
+  const engine = new SignalEngine(db, bus);
+  systemRoutes(app, { engine, market: new MarketFeed(config.MARKET_DATA_URL), db, bus, settings: new SettingsService(db, bus, executionAvailable) });
+  signalRoutes(app, { config, db, bus, engine, wake, aiBaseUrl });
   sourceRoutes(app, { config, db, bus });
   telegramAccountRoutes(app, { config, db, bus, openAccount });
   realtimeRoutes(app, bus, auth);

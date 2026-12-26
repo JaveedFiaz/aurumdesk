@@ -11,7 +11,7 @@ import type { AiOptions } from './ai.js';
 import { extract, extractPicture, type Extraction } from './extract.js';
 import { mentionsTrading } from './rules.js';
 import { findSignals, levelsOf, loadPicture, OPEN, type StoredSignal } from './store.js';
-import { dedupeKey, expiryOf, statusFor, validate } from './validate.js';
+import { dedupeKey, expiryOf, LIMIT_CODES, limitReasons, statusFor, validate } from './validate.js';
 
 const DUPLICATE_HOURS = 6;
 /** Signals for one instrument this close together are compared with each other. */
@@ -419,7 +419,9 @@ export class SignalEngine {
       levels.entryMax ??= levels.entryMin;
       const blocking = [...validate(levels, { risk: c.risk, ambiguities: [], confidence: 1 }), ...await this.compare(c, levels, s.id)].filter((r) => r.level === 'REJECT' || r.level === 'FIX');
       if (blocking.length) throw new HttpError(422, blocking.map((r) => r.message).join(' '));
-      await this.change(c, s, levels, 'APPROVED', s.reasons, 'STATUS_CHANGE', undefined, 'approved', a.id);
+      // Entering prices by hand answers the questions about those prices.
+      const reasons = input.edit ? [...s.reasons.filter((r) => !LIMIT_CODES.includes(r.code)), ...limitReasons(levels, c.risk)] : s.reasons;
+      await this.change(c, s, levels, 'APPROVED', reasons, 'STATUS_CHANGE', undefined, 'approved', a.id);
       c.logs.push({ category: 'SIGNAL', event: 'SIGNAL_APPROVED', message: `${describe(levels)} approved${input.edit ? ' with changes' : ''}`, actorId, data: { signalId: s.id, from: levelsOf(s), to: levels } });
       return { edited: input.edit ? levels : null };
     }, 'APPROVED');
@@ -459,6 +461,27 @@ export class SignalEngine {
     });
     for (const payload of entries) this.bus.publish({ type: 'log', payload });
     this.bus.publish({ type: 'signals' });
+  }
+
+  /** After the owner changed the limits: waiting signals are judged by the new ones. */
+  async recheck(): Promise<void> {
+    const changed = await transaction(this.db, async (tx) => {
+      await lockSignals(tx);
+      const { risk } = await getSettings(tx);
+      let n = 0;
+      for (const s of await findSignals(tx, "s.status IN ('PENDING','NEEDS_APPROVAL','APPROVED')", [])) {
+        const old = s.reasons.filter((r) => LIMIT_CODES.includes(r.code)), found = limitReasons(s, risk);
+        if (same(old.map((r) => r.message), found.map((r) => r.message))) continue;
+        // What you approved stays approved, unless the new limits raise a new question.
+        if (s.status === 'APPROVED' && found.every((r) => old.some((o) => o.code === r.code))) continue;
+        const reasons = [...s.reasons.filter((r) => !LIMIT_CODES.includes(r.code)), ...found];
+        const c = { tx, source: { id: null } as unknown as SourceEvent, risk, logs: [], extractor: '' };
+        await this.change(c, s, levelsOf(s), statusFor(reasons), reasons, 'STATUS_CHANGE', undefined, 'limits');
+        n++;
+      }
+      return n;
+    });
+    if (changed) this.bus.publish({ type: 'signals' });
   }
 
   /** Ends signals nobody acted on in time, and update requests older than a day. */

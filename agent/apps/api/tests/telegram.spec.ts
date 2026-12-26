@@ -8,7 +8,7 @@ import { listIntegrations } from '../src/status.js';
 import { contentOf, richText, type TelegramMessage } from '../src/telegram/message.js';
 import { telegramPictures } from '../src/telegram/pictures.js';
 import { TelegramReader } from '../src/telegram/reader.js';
-import { client, ownerClient, startApp, testConfig } from './helpers.js';
+import { client, looseStops, ownerClient, startApp, testConfig } from './helpers.js';
 
 const VIP = { id: -1001234567890, type: 'channel', title: 'Bullish Bull Master VIP' };
 const ME = { id: 555, type: 'private', first_name: 'Owner' };
@@ -27,6 +27,7 @@ beforeEach(async () => {
   Object.assign(tg.state, { updates: [], webhook: '', members: {}, fail: 0, calls: [], files: {} });
   const config = { TELEGRAM_API_URL: tg.url };
   ctx = await startApp({ env: config });
+  await looseStops(ctx.db);
   ({ api } = await ownerClient(ctx.app));
   engine = new SignalEngine(ctx.db, ctx.bus, undefined, undefined, telegramPictures(ctx.db, testConfig(config)));
   reader = new TelegramReader({ db: ctx.db, bus: ctx.bus, config: testConfig(config), engine, onStored: () => {} });

@@ -9,7 +9,7 @@ import { AccountReader } from '../src/telegram/account-reader.js';
 import { TelegramError } from '../src/telegram/api.js';
 import { richText } from '../src/telegram/message.js';
 import { telegramPictures } from '../src/telegram/pictures.js';
-import { client, ownerClient, startApp, testConfig } from './helpers.js';
+import { client, looseStops, ownerClient, startApp, testConfig } from './helpers.js';
 
 // A stand-in for Telegram. The real service needs a real account.
 const HASH = 'ab'.repeat(16);
@@ -53,6 +53,7 @@ const openAccount: OpenAccount = async (keys, session) => {
 beforeEach(async () => {
   tg = { posts: {}, asked: [], needPassword: false, signedOut: 0, open: 0, fail: null, chart: null };
   ctx = await startApp({ openAccount });
+  await looseStops(ctx.db);
   ({ api } = await ownerClient(ctx.app));
   const config = testConfig();
   engine = new SignalEngine(ctx.db, ctx.bus, undefined, undefined, telegramPictures(ctx.db, config, (id, media) => reader.picture(id, media)));
