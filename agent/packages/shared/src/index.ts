@@ -1,0 +1,245 @@
+import { z } from 'zod';
+
+export * from './paper.js';
+export * from './risk.js';
+export * from './signals.js';
+
+/** Modes the running system can be in. LIVE is deliberately not a member. */
+export const TRADING_MODES = ['MONITORING', 'DEMO_AUTO'] as const;
+export type TradingMode = (typeof TRADING_MODES)[number];
+
+export const ROLES = ['OWNER', 'TRADER', 'VIEWER'] as const;
+export type Role = (typeof ROLES)[number];
+
+export const LOG_LEVELS = ['INFO', 'WARN', 'ERROR'] as const;
+export type LogLevel = (typeof LOG_LEVELS)[number];
+
+export const LOG_CATEGORIES = [
+  'SYSTEM', 'SECURITY', 'SETTINGS', 'CONTROL', 'SOURCE', 'AI', 'SIGNAL', 'RISK', 'EXECUTION', 'BROKER',
+] as const;
+export type LogCategory = (typeof LOG_CATEGORIES)[number];
+
+const pct = (max: number) => z.number().positive().max(max);
+
+/** A price distance for each symbol. */
+const distances = z
+  .record(z.string().regex(/^[A-Z0-9._#-]{2,32}$/, 'Use a symbol such as XAUUSD'), z.number().positive().finite())
+  .refine((o) => Object.keys(o).length <= 100, 'At most 100 markets')
+  // One fixed order, because the database does not keep it.
+  .transform((o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1))));
+
+/** Risk limits. Percentages are of account equity (0.25 means 0.25%). */
+export const riskConfigSchema = z
+  .object({
+    riskPerTradePct: pct(2),
+    maxDailyLossPct: pct(10),
+    maxOpenTrades: z.number().int().min(1).max(20),
+    maxCombinedRiskPct: pct(10),
+    /** The owner's stop for an instrument, as a price distance from the entry. It replaces the stop in the signal. */
+    stopDistances: distances,
+    /** Profit, as a price distance from the entry, at which the stop moves to the entry. */
+    breakevenDistances: distances,
+    /** How far the price may have moved past the entry of a "buy now" signal, as a percentage of the stop distance. */
+    maxEntryDriftPctOfStop: pct(100),
+    /** Market value of all trades together, as a multiple of equity. */
+    maxLeverage: z.number().min(1).max(100),
+    /** Hour at which a new trading day starts. */
+    dailyResetHourUtc: z.number().int().min(0).max(23),
+    /** Maximum spread as a percentage of the entry-to-stop distance. */
+    maxSpreadPctOfStop: pct(100),
+    /** A signal to enter at market is too old after this. */
+    marketSignalMinutes: z.number().int().min(1).max(240),
+    /** A limit or stop order signal is too old after this. */
+    pendingSignalHours: z.number().int().min(1).max(168),
+    /** Broker symbols that must never be traded. */
+    blockedInstruments: z
+      .array(z.string().trim().toUpperCase().regex(/^[A-Z0-9._#-]{2,32}$/, 'Use broker symbols such as XAUUSD'))
+      .max(500)
+      .transform((a) => [...new Set(a)]),
+  })
+  .strict()
+  .refine((r) => r.maxCombinedRiskPct >= r.riskPerTradePct, {
+    path: ['maxCombinedRiskPct'],
+    message: 'Combined risk cannot be lower than the risk of one trade',
+  })
+  .refine((r) => r.maxDailyLossPct >= r.riskPerTradePct, {
+    path: ['maxDailyLossPct'],
+    message: 'Daily loss limit cannot be lower than the risk of one trade',
+  });
+export type RiskConfig = z.infer<typeof riskConfigSchema>;
+
+export const DEFAULT_RISK: RiskConfig = {
+  riskPerTradePct: 0.25,
+  maxDailyLossPct: 1,
+  maxOpenTrades: 2,
+  maxCombinedRiskPct: 0.5,
+  stopDistances: { XAUUSD: 9, BTCUSD: 350 },
+  breakevenDistances: { XAUUSD: 10, BTCUSD: 500 },
+  maxSpreadPctOfStop: 20,
+  maxEntryDriftPctOfStop: 25,
+  maxLeverage: 10,
+  dailyResetHourUtc: 0,
+  marketSignalMinutes: 15,
+  pendingSignalHours: 24,
+  blockedInstruments: [],
+};
+
+export interface Controls {
+  /** Sources are being read. */
+  monitoringEnabled: boolean;
+  /** New orders may be opened. Never affects management of open positions. */
+  newTradingEnabled: boolean;
+  /** Latched: must be released explicitly by the owner. */
+  emergencyStop: boolean;
+  /** Set after the daily loss limit: new trading stays off, and can be unlocked from this time. Null when not locked. */
+  dailyLockUntil: string | null;
+}
+
+export interface SystemSettings {
+  mode: TradingMode;
+  controls: Controls;
+  risk: RiskConfig;
+  updatedAt: string;
+}
+
+export type ComponentState = 'UP' | 'DOWN' | 'NOT_CONFIGURED' | 'PAUSED';
+export interface ComponentStatus {
+  id: string;
+  label: string;
+  state: ComponentState;
+  detail: string;
+}
+
+export interface LogEntry {
+  id: string;
+  level: LogLevel;
+  category: LogCategory;
+  event: string;
+  message: string;
+  actor: string | null;
+  data: Record<string, unknown>;
+  createdAt: string;
+}
+
+/** null always means "no data yet". The UI must never turn it into 0. */
+export interface Overview {
+  account: {
+    environment: 'PAPER' | 'DEMO' | null;
+    currency: string | null;
+    balance: number | null;
+    equity: number | null;
+    freeMargin: number | null;
+    dailyPnl: number | null;
+  };
+  trades: { total: number; winning: number; losing: number; openPositions: number };
+  /** Real signals received. Test messages are not counted. */
+  signals: { total: number; blocked: number };
+  openApprovals: number;
+  settings: SystemSettings;
+  components: ComponentStatus[];
+  recent: LogEntry[];
+  /** Where your phone opens the agent. Null while phone access is off. */
+  phoneUrl: string | null;
+  /** Runs on a hosting service, not on the owner's PC. */
+  hosted: boolean;
+}
+
+/** A paper or demo trade, as stored. Prices and results come only from the engine that executed it. */
+export interface Position {
+  id: string;
+  environment: 'PAPER' | 'DEMO';
+  /** The broker's symbol, for example XAUUSDm. */
+  symbol: string;
+  /** The everyday name, for example XAUUSD. */
+  name: string | null;
+  direction: 'BUY' | 'SELL';
+  volumeOpened: number;
+  volumeOpen: number;
+  entryPrice: number;
+  stopLoss: number | null;
+  takeProfit: number[];
+  realizedPnl: number;
+  /** What it could be closed at now, and the result of the open part at that price. Null without a current price. */
+  price: number | null;
+  openPnl: number | null;
+  /** Why the last part was closed. */
+  closeReason: string | null;
+  /** Where the signal came from. */
+  source: string | null;
+  openedAt: string;
+  closedAt: string | null;
+}
+/** Sent while trades are open. `price` and `openPnl` for each open position by id. */
+export interface LiveFigures { account: Overview['account']; positions: Record<string, { price: number | null; openPnl: number | null }> }
+
+export const MARKET_INTERVALS = ['1m', '5m', '15m', '1h'] as const;
+export type MarketInterval = (typeof MARKET_INTERVALS)[number];
+/** Open time (ms), open, high, low, close, volume. */
+export type Candle = [number, number, number, number, number, number];
+export interface Market {
+  id: string;
+  name: string;
+  /** The signal instrument this market stands for. */
+  instrument: string;
+  /** False when the price is only close to the instrument's, as with a gold token. */
+  exact: boolean;
+  candles: Candle[];
+}
+/** `EXNESS`: the owner's MetaTrader 5. `BINANCE`: public prices for watching while that is off, never used for a trade. */
+export interface MarketView { source: 'EXNESS' | 'BINANCE'; interval: MarketInterval; markets: Market[] }
+
+export interface SessionUser {
+  id: string;
+  username: string;
+  role: Role;
+}
+
+export const credentialsSchema = z
+  .object({
+    username: z.string().trim().min(3).max(40).regex(/^[A-Za-z0-9._-]+$/, 'Letters, numbers, dot, dash or underscore only'),
+    password: z.string().min(12, 'Use at least 12 characters').max(200),
+  })
+  .strict();
+
+export type RealtimeEvent =
+  | { type: 'settings'; payload: SystemSettings }
+  | { type: 'log'; payload: LogEntry }
+  /** Signals, messages or approvals changed: read them again. */
+  | { type: 'signals' }
+  /** An order, position or replay changed: read them again. */
+  | { type: 'trades' }
+  | { type: 'figures'; payload: LiveFigures }
+  /** The state of a signal source changed: read it again. */
+  | { type: 'sources' }
+  /** For the worker: the Telegram settings changed. */
+  | { type: 'telegram' };
+
+export interface TelegramChat {
+  id: string;
+  type: 'CHANNEL' | 'PRIVATE' | 'GROUP';
+  title: string;
+  status: 'NEW' | 'ALLOWED' | 'BLOCKED';
+  canRead: boolean;
+  lastMessageAt: string | null;
+}
+export interface TelegramSource {
+  status: 'NOT_CONFIGURED' | 'CONNECTED' | 'DISCONNECTED' | 'PAUSED';
+  detail: string;
+  bot: string | null;
+  paused: boolean;
+  lastEventAt: string | null;
+  chats: TelegramChat[];
+}
+export interface AccountChat { id: string; type: 'CHANNEL' | 'PRIVATE' | 'GROUP'; title: string }
+/** Reading with the owner's own Telegram account. */
+export interface TelegramAccount {
+  status: TelegramSource['status'];
+  detail: string;
+  name: string | null;
+  chat: AccountChat | null;
+  paused: boolean;
+  lastEventAt: string | null;
+  /** What a sign-in in progress is waiting for. */
+  step: { need: 'CODE' | 'PASSWORD'; sentTo: string } | null;
+}
+export interface SourceCheck { ok: boolean; text: string }

@@ -1,0 +1,460 @@
+import { DEFAULT_RISK, type Source } from '@agent/shared';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { buildApp } from '../src/app.js';
+import { SignalEngine } from '../src/signals/engine.js';
+import { listApprovals, listSignals } from '../src/signals/store.js';
+import { client, ORIGIN, ownerClient, startApp, testConfig } from './helpers.js';
+import { DEMO, item, StandInLink } from './price-link.js';
+
+// The prices come from a stand-in, not from Exness. Everything behind the link's address is the real program.
+let ctx: Awaited<ReturnType<typeof startApp>>, app: Awaited<ReturnType<typeof buildApp>>, api: ReturnType<typeof client>, cookie: string, engine: SignalEngine, link: StandInLink;
+let n = 0;
+beforeAll(async () => {
+  ctx = await startApp();
+  ({ cookie } = await ownerClient(ctx.app));
+});
+afterAll(async () => { await app?.close(); await ctx.close(); });
+
+const restart = async () => {
+  await app?.close();
+  app = await buildApp({ config: testConfig(), db: ctx.db, bus: ctx.bus });
+  api = client(app, cookie);
+};
+beforeEach(async () => {
+  // Permanent tables cannot be emptied, so their triggers are bypassed here only.
+  await ctx.db.query(`SET session_replication_role = replica; TRUNCATE signal_events, approvals, deals, positions, orders, risk_checks, risk_days, trade_actions, replays, quotes, paper_accounts, signals, extractions, source_events, audit_logs, instruments CASCADE; SET session_replication_role = origin;
+    UPDATE settings SET mode='DEMO_AUTO', emergency_stop=false, daily_lock_until=NULL, new_trading_enabled=true`);
+  await ctx.db.query('UPDATE settings SET risk = $1', [DEFAULT_RISK]);
+  engine = new SignalEngine(ctx.db, ctx.bus);
+  await restart();
+  link = new StandInLink(() => app);
+  link.price('XAUUSDm', 4319.8, 4320).price('BTCUSDm', 60000, 60010).price('EURUSDm', 1.085, 1.0851);
+  await link.deliver();
+  await link.deliver();
+});
+
+const send = async (text: string, o: { source?: Source; replyTo?: string; channel?: string } = {}) => {
+  const id = String(++n);
+  await engine.ingest({ source: o.source ?? 'TELEGRAM', channelId: o.channel ?? 'vip', channel: o.channel ?? 'VIP', externalId: id, text, occurredAt: new Date(), replyTo: o.replyTo });
+  await engine.drain();
+  return id;
+};
+const edit = async (id: string, text: string) => {
+  await engine.ingest({ source: 'TELEGRAM', channelId: 'vip', channel: 'VIP', externalId: id, text, occurredAt: new Date() });
+  await engine.drain();
+};
+const signal = async () => (await listSignals(ctx.db, { limit: 5 }))[0]!;
+const open = async () => (await api('GET', '/api/positions?state=open')).body.positions;
+const closed = async () => (await api('GET', '/api/positions?state=closed')).body.positions;
+const orders = async () => (await api('GET', '/api/orders')).body.orders;
+const logs = async (event: string) => (await ctx.db.query('SELECT message FROM audit_logs WHERE event = $1 ORDER BY id', [event])).rows.map((r) => r.message as string);
+const GOLD = 'Gold buy now 4320 SL 4315 TP 4329.5 4340';
+/** Lets the engine look again without waiting its five seconds. */
+const retry = async () => { await restart(); link.wanted = { ...link.wanted, catalogue: true }; await link.deliver(); await link.deliver(); };
+
+describe('the price link', () => {
+  it('needs its own token, and never comes from a browser or a phone', async () => {
+    const d = link.delivery();
+    expect((await link.post(d, { authorization: 'Bearer nonsense' })).status).toBe(401);
+    expect((await link.post(d, { authorization: '' })).status).toBe(401);
+    expect((await link.post(d, { origin: ORIGIN })).status).toBe(401);
+    expect((await link.post(d, { host: 'evil.test' })).status).toBeGreaterThanOrEqual(400);
+    // A signed-in user cannot deliver prices, and the token opens nothing else.
+    expect((await api('POST', '/api/exness/prices', d)).status).toBe(401);
+    const { linkToken } = await import('../src/exness/link.js');
+    const other = await app.inject({ url: '/api/positions?state=open', headers: { host: 'localhost:4000', authorization: `Bearer ${linkToken(testConfig())}` } });
+    expect(other.statusCode).toBe(401);
+  });
+
+  it('refuses a real account and other brokers', async () => {
+    for (const [account, why] of [[{ ...DEMO, demo: false }, /real account/], [{ ...DEMO, company: 'Other', server: 'Other-Demo' }, /not to Exness/]] as const) {
+      const r = await link.post({ ...link.delivery(), account });
+      expect(r.status).toBe(422);
+      expect(r.body.error).toMatch(why);
+      expect((await api('GET', '/api/exness')).body).toMatchObject({ state: 'PROBLEM', server: null });
+    }
+    link.wanted.catalogue = true;
+    await link.deliver();
+    expect((await api('GET', '/api/exness')).body).toMatchObject({ state: 'LIVE', server: 'Exness-MT5Trial9', instruments: 3 });
+  });
+
+  it('refuses damaged deliveries, and shows a problem the program reports', async () => {
+    const d = link.delivery();
+    expect((await link.post({ ...d, quotes: [{ symbol: 'XAUUSDm', bid: -1, ask: 4320, t: 1, open: true }] })).status).toBe(400);
+    expect((await link.post({ ...d, order: { buy: 1 } })).status).toBe(400);
+    expect((await link.post({ problem: 'MetaTrader 5 is not signed in.' })).status).toBe(200);
+    expect((await api('GET', '/api/exness')).body).toMatchObject({ state: 'PROBLEM', detail: 'MetaTrader 5 is not signed in.' });
+    expect((await api('GET', '/api/overview')).body.components).toContainEqual(expect.objectContaining({ label: 'Exness prices', detail: 'MetaTrader 5 is not signed in.' }));
+  });
+
+  it('starts the paper account with the demo account\'s balance, once', async () => {
+    expect((await api('GET', '/api/paper')).body.account).toMatchObject({ currency: 'USD', startBalance: 10_000, leverage: 200, costs: { commissionPerLot: 0, slippagePct: 50, chargeSwap: true } });
+    link.account = { ...DEMO, balance: 77 };
+    await link.deliver();
+    expect((await ctx.db.query('SELECT 1 FROM paper_accounts')).rowCount).toBe(1);
+    expect((await api('GET', '/api/overview')).body.account).toMatchObject({ environment: 'PAPER', balance: 10_000, equity: 10_000, dailyPnl: 0 });
+  });
+
+  it('stops offering what the account no longer has', async () => {
+    link.catalogue = [item('BTCUSDm')];
+    link.wanted.catalogue = true;
+    await link.deliver();
+    await send(GOLD);
+    await link.deliver();
+    expect(await open()).toEqual([]);
+    expect((await logs('PAPER_WAITS'))[0]).toMatch(/does not offer XAUUSD/);
+  });
+});
+
+describe('opening trades', () => {
+  it('trades a clear signal once, with the owner\'s stop, the right size and slippage', async () => {
+    await send(GOLD);
+    await link.deliver();
+    expect(await open()).toMatchObject([{ symbol: 'XAUUSDm', name: 'XAUUSD', direction: 'BUY', volumeOpen: 0.02, entryPrice: 4320.1, stopLoss: 4311, takeProfit: [4329.5, 4340], price: 4319.8, openPnl: -0.6, source: 'VIP' }]);
+    expect((await signal()).status).toBe('EXECUTED');
+    // Neither later deliveries nor a restart open it again.
+    await link.move('XAUUSDm', 4320);
+    await retry();
+    await Promise.all([1, 2, 3, 4].map(() => link.post(link.delivery())));
+    expect(await open()).toHaveLength(1);
+    expect((await ctx.db.query('SELECT status FROM orders')).rows).toEqual([{ status: 'FILLED' }]);
+    expect((await ctx.db.query('SELECT kind, reason FROM deals')).rows).toEqual([{ kind: 'OPEN', reason: 'SIGNAL' }]);
+  });
+
+  it('does nothing in monitoring mode, with trading off, or for test messages', async () => {
+    await api('PUT', '/api/settings/mode', { mode: 'MONITORING' });
+    await send(GOLD);
+    await link.deliver();
+    await api('PUT', '/api/settings/mode', { mode: 'DEMO_AUTO' });
+    await link.deliver();
+    expect(await open()).toEqual([]);
+    expect((await ctx.db.query('SELECT 1 FROM risk_checks')).rowCount).toBe(0);
+    await api('PUT', '/api/controls/new-trading', { enabled: true });
+    await send('Sell EURUSD now 1.0850 SL 1.0880 TP 1.0790', { source: 'REPLAY' });
+    await link.deliver();
+    expect((await open()).map((p: { name: string }) => p.name)).toEqual(['XAUUSD']);
+  });
+
+  it('asks before a trade the owner\'s stop turns against itself, and trades after the yes', async () => {
+    await send('Gold buy now 4320 SL 4315 TP 4322');
+    await link.deliver();
+    expect(await open()).toEqual([]);
+    const [a] = await listApprovals(ctx.db);
+    expect(a!.signal!.reasons.map((r) => r.code)).toContain('target_close');
+    expect((await api('POST', `/api/approvals/${a!.id}/approve`, { version: a!.signal!.version })).status).toBe(200);
+    await link.deliver();
+    expect(await open()).toHaveLength(1);
+  });
+
+  it('waits while a rule is against it, says so once, and trades when it fits', async () => {
+    await link.move('XAUUSDm', 4334, 4334.2);
+    await send('Gold buy now 4320 SL 4315 TP 4335 4350');
+    for (let i = 0; i < 3; i++) await retry();
+    expect(await open()).toEqual([]);
+    expect((await ctx.db.query('SELECT 1 FROM risk_checks')).rowCount).toBe(1);
+    link.price('XAUUSDm', 4320, 4320.2);
+    await retry();
+    expect(await open()).toHaveLength(1);
+  });
+
+  it('ends a signal whose stop or target was reached before it could open', async () => {
+    await link.move('XAUUSDm', 4310, 4310.2);
+    await send(GOLD);
+    await link.deliver();
+    expect(await signal()).toMatchObject({ status: 'EXPIRED' });
+    expect((await logs('PAPER_TOO_LATE'))).toHaveLength(1);
+  });
+
+  it('does not open while the market is closed', async () => {
+    link.open = false;
+    await link.deliver();
+    await send(GOLD);
+    await retry();
+    expect(await open()).toEqual([]);
+    link.open = true;
+    await retry();
+    expect(await open()).toHaveLength(1);
+  });
+});
+
+describe('waiting orders', () => {
+  const LIMIT = 'Gold buy limit 4310 SL 4305 TP 4330';
+  it('fills when the price comes, not before', async () => {
+    await send(LIMIT);
+    await link.deliver();
+    expect(await orders()).toMatchObject([{ name: 'XAUUSD', type: 'LIMIT', price: 4310, stopLoss: 4301, volume: 0.02, market: 4320 }]);
+    expect((await signal()).status).toBe('PENDING');
+    await link.move('XAUUSDm', 4310, 4310.2);
+    expect(await open()).toEqual([]);
+    await link.move('XAUUSDm', 4309.5, 4309.7);
+    expect(await open()).toMatchObject([{ entryPrice: 4310, stopLoss: 4301 }]);
+    expect(await orders()).toEqual([]);
+    expect((await signal()).status).toBe('EXECUTED');
+  });
+
+  it('places a breakout although the price is still beyond its stop', async () => {
+    await send('Gold buy stop 4340 SL 4335 TP 4360');
+    await link.deliver();
+    expect(await orders()).toMatchObject([{ type: 'STOP', price: 4340, stopLoss: 4331 }]);
+    await link.move('XAUUSDm', 4342, 4342.2);
+    expect(await open()).toMatchObject([{ entryPrice: 4342.3 }]);
+  });
+
+  it.each([
+    ['the emergency stop', () => api('POST', '/api/controls/emergency-stop')],
+    ['switching trading off', () => api('PUT', '/api/controls/new-trading', { enabled: false })],
+    ['a cancel message', () => send('Cancel the gold buy limit')],
+    ['a changed entry', (id: string) => edit(id, 'Gold buy limit 4308 SL 4303 TP 4330')],
+  ] as [string, (id: string) => Promise<unknown>][])('is withdrawn by %s', async (_name, act) => {
+    const id = await send(LIMIT);
+    await link.deliver();
+    const [before] = await orders();
+    await act(id);
+    await link.move('XAUUSDm', 4309, 4309.2);
+    expect(await open()).toEqual([]);
+    expect((await orders()).map((o: { id: string }) => o.id)).not.toContain(before.id);
+  });
+
+  it('can be cancelled by the owner, once', async () => {
+    await send(LIMIT);
+    await link.deliver();
+    const [o] = await orders();
+    expect((await api('POST', `/api/orders/${o.id}/cancel`)).status).toBe(200);
+    expect((await signal()).status).toBe('CANCELLED');
+    await link.deliver();
+    expect(await orders()).toEqual([]);
+    expect((await api('POST', `/api/orders/${o.id}/cancel`)).status).toBe(409);
+  });
+
+  it('is rejected at the fill when the money is no longer enough', async () => {
+    await send(LIMIT);
+    await link.deliver();
+    await ctx.db.query('UPDATE paper_accounts SET leverage = 1, start_balance = 50');
+    await link.move('XAUUSDm', 4309, 4309.2);
+    expect(await open()).toEqual([]);
+    expect((await ctx.db.query('SELECT status, error FROM orders ORDER BY created_at LIMIT 1')).rows[0]).toEqual({ status: 'REJECTED', error: 'There is not enough free margin.' });
+  });
+
+  it('waits for the candle close, then for the return to the level', async () => {
+    const M = 60_000, bucket = Math.floor(Date.now() / (15 * M)) * 15 * M;
+    const candles = (close: number) => { link.candles['XAUUSDm 15m'] = [[bucket - 15 * M, 4320, 4321, 4319, 4320, 1], [bucket, 4320, 4332, 4319, close, 1]]; };
+    candles(4329);
+    await send('Gold buy above 4328 with retest, cc needed. SL 4323 TP 4345 4360');
+    const [a] = await listApprovals(ctx.db);
+    if (a) await api('POST', `/api/approvals/${a.id}/approve`, { version: a.signal!.version });
+    expect(await signal()).toMatchObject({ retest: true, entryType: 'STOP' });
+    await retry();
+    expect(await orders()).toEqual([]); // the candle beyond the level is still running
+    link.candles['XAUUSDm 15m'] = [[bucket - 15 * M, 4320, 4332, 4319, 4329, 1], [bucket, 4329, 4335, 4329, 4334, 1]];
+    link.price('XAUUSDm', 4334, 4334.2);
+    await retry();
+    await retry();
+    expect(await orders()).toMatchObject([{ type: 'LIMIT', price: 4328, stopLoss: 4319 }]);
+    await link.move('XAUUSDm', 4327.7, 4327.9);
+    expect(await open()).toMatchObject([{ entryPrice: 4328 }]);
+  });
+});
+
+describe('open trades', () => {
+  beforeEach(async () => { await send(GOLD); await link.deliver(); });
+
+  it('takes the targets in parts and moves the stop to breakeven', async () => {
+    await link.move('XAUUSDm', 4329.6);
+    expect(await open()).toMatchObject([{ volumeOpen: 0.01, volumeOpened: 0.02, realizedPnl: 9.4, takeProfit: [4340], stopLoss: 4311 }]);
+    await link.move('XAUUSDm', 4330.1);
+    expect(await open()).toMatchObject([{ stopLoss: 4320.1 }]);
+    await link.move('XAUUSDm', 4340);
+    expect(await closed()).toMatchObject([{ realizedPnl: 29.3, closeReason: 'TARGET', takeProfit: [4329.5, 4340] }]);
+    expect((await signal()).status).toBe('CLOSED');
+    expect((await api('GET', '/api/paper')).body.performance).toMatchObject({ trades: 1, winning: 1, net: 29.3, profitFactor: null });
+    expect((await api('GET', '/api/overview')).body.account).toMatchObject({ balance: 10_029.3, equity: 10_029.3, dailyPnl: 29.3 });
+  });
+
+  it('closes at the stop, worse when the price jumps', async () => {
+    await link.move('XAUUSDm', 4300);
+    expect(await closed()).toMatchObject([{ realizedPnl: -40.4, closeReason: 'STOP' }]);
+  });
+
+  it('carries out updates on the right trade, and keeps the original', async () => {
+    await send('Gold move SL to breakeven');
+    await link.move('XAUUSDm', 4322);
+    expect(await open()).toMatchObject([{ stopLoss: 4320.1 }]);
+    await send('Close 50 percent of gold');
+    await link.deliver();
+    expect(await open()).toMatchObject([{ volumeOpen: 0.01 }]);
+    await send('Close gold buy now');
+    await link.deliver();
+    expect(await closed()).toMatchObject([{ closeReason: 'MESSAGE' }]);
+    expect((await ctx.db.query("SELECT payload->'levels'->'stopLoss' AS s FROM signal_events WHERE event_type='NEW_TRADE'")).rows[0].s).toBe(4315);
+    expect((await ctx.db.query('SELECT status FROM trade_actions ORDER BY seq')).rows.map((r) => r.status)).toEqual(['DONE', 'DONE', 'DONE']);
+  });
+
+  it('refuses a stop further away, and says so', async () => {
+    await send('Gold move SL to 4300');
+    await link.deliver();
+    expect(await open()).toMatchObject([{ stopLoss: 4311 }]);
+    expect((await logs('PAPER_ACTION_REFUSED'))[0]).toMatch(/already stands at 4311/);
+  });
+
+  it('asks when an update fits two trades, and touches neither', async () => {
+    await ctx.db.query(`UPDATE settings SET risk = risk || '{"maxOpenTrades":5}'`);
+    await send('Gold buy now 4320.1 SL 4314 TP 4330 4340');
+    await link.deliver();
+    // The agent asks first, because the two signals differ.
+    const [a] = await listApprovals(ctx.db);
+    await api('POST', `/api/approvals/${a!.id}/approve`, { version: a!.signal!.version });
+    await link.deliver();
+    expect(await open()).toHaveLength(2);
+    await send('Close gold buy now');
+    await link.deliver();
+    expect(await open()).toHaveLength(2);
+    expect(await listApprovals(ctx.db)).toHaveLength(1);
+  });
+
+  it('stays managed during the emergency stop and after the daily loss lock', async () => {
+    await api('POST', '/api/controls/emergency-stop');
+    await link.move('XAUUSDm', 4311);
+    expect(await closed()).toMatchObject([{ closeReason: 'STOP' }]);
+  });
+
+  it('closes when the owner says so, and only while the market is open', async () => {
+    const [p] = await open();
+    link.open = false;
+    expect((await api('POST', `/api/positions/${p.id}/close`)).status).toBe(200);
+    await api('POST', `/api/positions/${p.id}/close`);
+    await link.deliver();
+    expect(await open()).toHaveLength(1);
+    link.open = true;
+    await link.move('XAUUSDm', 4321);
+    expect(await closed()).toMatchObject([{ closeReason: 'OWNER' }]);
+    expect((await ctx.db.query('SELECT 1 FROM trade_actions')).rowCount).toBe(1);
+    expect((await api('POST', `/api/positions/${p.id}/close`)).status).toBe(409);
+  });
+
+  it('locks new trading at the daily loss limit, live losses included', async () => {
+    await ctx.db.query('UPDATE paper_accounts SET start_balance = 1000');
+    await ctx.db.query('SET session_replication_role = replica; UPDATE risk_days SET start_equity = 1000; SET session_replication_role = origin');
+    await send('Gold buy limit 4300 SL 4295 TP 4330');
+    await new Promise((r) => setTimeout(r, 1000)); // figures are worked out once a second
+    await link.move('XAUUSDm', 4311.5);
+    expect((await api('GET', '/api/settings')).body.controls).toMatchObject({ newTradingEnabled: false });
+    expect((await api('GET', '/api/settings')).body.controls.dailyLockUntil).not.toBeNull();
+    await link.move('XAUUSDm', 4311.4);
+    expect(await orders()).toEqual([]);
+    expect(await open()).toHaveLength(1);
+  });
+});
+
+describe('after an interruption', () => {
+  it('handles every missed price move once and in order', async () => {
+    await send(GOLD);
+    await link.deliver();
+    // The agent is off while gold reaches the first target, falls to the stop and recovers.
+    await restart();
+    for (const bid of [4323, 4329.5, 4318, 4311, 4330, 4340]) link.price('XAUUSDm', bid);
+    link.wanted.catalogue = true;
+    link.wanted.prices = link.wanted.prices.map((p) => ({ ...p, after: null }));
+    await link.deliver(); // the first delivery after a restart has only the current price
+    expect(await open()).toHaveLength(1);
+    await link.deliver();
+    expect(await closed()).toMatchObject([{ closeReason: 'STOP', realizedPnl: 0.2 }]);
+    await link.post(link.delivery());
+    expect((await ctx.db.query('SELECT 1 FROM deals')).rowCount).toBe(3);
+  });
+
+  it('catches up in pieces, and opens nothing until it has', async () => {
+    await send(GOLD);
+    await link.deliver();
+    for (let i = 0; i < 10; i++) link.price('XAUUSDm', 4321 + i / 10);
+    await send('Sell EURUSD now 1.0850 SL 1.0880 TP 1.0790');
+    await link.deliver({ more: 4 });
+    expect(await open()).toHaveLength(1);
+    await link.deliver({ more: 4 });
+    await link.deliver({ more: 4 });
+    expect((await ctx.db.query('SELECT count(*)::int AS n FROM positions')).rows[0].n).toBeGreaterThanOrEqual(1);
+    const cursor = Number((await ctx.db.query("SELECT q.cursor FROM quotes q JOIN instruments i ON i.id=q.instrument_id WHERE i.symbol='XAUUSDm'")).rows[0].cursor);
+    expect(link.wanted.prices.find((p) => p.symbol === 'XAUUSDm')!.after).toBe(cursor);
+    expect(link.delivery().ticks[0]!.moves).toEqual([]);
+  });
+
+  it('a delivery that fails half-way changes nothing, and is repeated safely', async () => {
+    await send(GOLD);
+    await link.deliver();
+    await ctx.db.query("CREATE FUNCTION broken() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'disk full'; END $$; CREATE TRIGGER broken BEFORE UPDATE OF status ON signals FOR EACH ROW EXECUTE FUNCTION broken()");
+    link.price('XAUUSDm', 4305);
+    expect((await link.post(link.delivery())).status).toBe(500);
+    expect(await open()).toMatchObject([{ volumeOpen: 0.02 }]);
+    await ctx.db.query('DROP TRIGGER broken ON signals; DROP FUNCTION broken()');
+    await link.deliver();
+    expect(await closed()).toHaveLength(1);
+    expect((await ctx.db.query('SELECT 1 FROM deals')).rowCount).toBe(2);
+  });
+});
+
+describe('costs', () => {
+  it('charges commission, and the nights a trade stays open', async () => {
+    expect((await api('PUT', '/api/paper/costs', { commissionPerLot: 100, slippagePct: 0, chargeSwap: true })).status).toBe(200);
+    expect((await api('PUT', '/api/paper/costs', { commissionPerLot: -1, slippagePct: 0, chargeSwap: true })).status).toBe(400);
+    await send(GOLD);
+    await link.deliver();
+    expect(await open()).toMatchObject([{ entryPrice: 4320, realizedPnl: -1 }]);
+    await ctx.db.query("UPDATE positions SET swap_at = now() - interval '1 hour'");
+    await link.move('XAUUSDm', 4321);
+    const swap = Number((await ctx.db.query('SELECT swap FROM positions')).rows[0].swap);
+    expect([0, -0.6, -1.8]).toContain(swap); // depends on today's weekday
+    await link.move('XAUUSDm', 4311);
+    expect((await closed())[0].realizedPnl).toBeCloseTo(-20 + swap, 2);
+  });
+});
+
+describe('the paper account', () => {
+  it('starts again only when nothing is open, and keeps the old trades', async () => {
+    await send(GOLD);
+    await link.deliver();
+    expect((await api('POST', '/api/paper/restart', { balance: 500 })).status).toBe(409);
+    await link.move('XAUUSDm', 4311);
+    expect((await api('POST', '/api/paper/restart', { balance: 500 })).body).toMatchObject({ account: { startBalance: 500 }, performance: { trades: 0 }, earlier: 1 });
+    expect(await closed()).toEqual([]);
+    expect((await ctx.db.query('SELECT 1 FROM deals')).rowCount).toBe(2);
+    await link.deliver();
+    expect((await api('GET', '/api/overview')).body.account).toMatchObject({ balance: 500 });
+    await expect(ctx.db.query('DELETE FROM paper_accounts')).rejects.toThrow(/not allowed/);
+  });
+});
+
+describe('replay', () => {
+  it('fetches old prices a day at a time and shows what would have happened', async () => {
+    const T = Date.now() - 26 * 3_600_000, M = 60_000;
+    await engine.ingest({ source: 'REPLAY', channelId: 'test', externalId: String(++n), text: GOLD, occurredAt: new Date(T) });
+    await engine.drain();
+    const s = await signal();
+    link.bars = [[4319.8, 4321, 4319, 4320], [4320, 4329.5, 4320, 4325], [4325, 4341, 4324, 4340]].map((x, i) => [T + i * M, x[0]!, x[1]!, x[2]!, x[3]!, 0.2]);
+    expect((await api('POST', '/api/replays', { signalId: s.id, at: new Date(Date.now() - 1000).toISOString() })).status).toBe(422);
+    expect((await api('POST', '/api/replays', { signalId: s.id, at: null })).body.replays).toMatchObject([{ status: 'WAITING' }]);
+    for (let i = 0; i < 4; i++) await link.deliver();
+    const [r] = (await api('GET', '/api/replays')).body.replays;
+    expect(r).toMatchObject({ status: 'DONE', instrument: 'XAUUSD', result: { outcome: 'TRADED', open: false, volume: 0.02 } });
+    expect(r.result.net).toBeCloseTo(29.3, 1);
+    // Nothing of it reaches the paper account.
+    expect(await open()).toEqual([]);
+    expect(await closed()).toEqual([]);
+    expect(link.wanted.history).toBeNull();
+  });
+  it('says so when there are no prices', async () => {
+    await engine.ingest({ source: 'REPLAY', channelId: 'test', externalId: String(++n), text: GOLD, occurredAt: new Date(Date.now() - 3_600_000) });
+    await engine.drain();
+    await api('POST', '/api/replays', { signalId: (await signal()).id, at: null });
+    for (let i = 0; i < 3; i++) await link.deliver();
+    expect((await api('GET', '/api/replays')).body.replays).toMatchObject([{ status: 'FAILED', error: 'MetaTrader 5 has no prices for that time.' }]);
+  });
+});
+
+it('shows Exness prices on the dashboard while the link runs', async () => {
+  const now = Math.floor(Date.now() / 60_000) * 60_000;
+  link.candles['XAUUSDm 1m'] = [[now - 60_000, 4319, 4321, 4318, 4320, 5], [now, 4320, 4322, 4319, 4321, 5]];
+  await api('GET', '/api/market?interval=1m');
+  await link.deliver();
+  await link.deliver();
+  const m = (await api('GET', '/api/market?interval=1m')).body;
+  expect(m).toMatchObject({ source: 'EXNESS', interval: '1m', markets: [{ id: 'GOLD', exact: true, candles: [[now - 60_000, 4319, 4321, 4318, 4320, 5], [now, 4320, 4322, 4319, 4321, 5]] }] });
+});

@@ -1,0 +1,72 @@
+# Connect Telegram
+
+There are two ways. You need only one.
+
+- **Your own account** reads the channel by itself. Nobody has to help you.
+- **A bot** sees only what you forward to it. It is slower for you, but it has no access to your account.
+
+## With your own account
+
+1. In a browser, open **my.telegram.org** and sign in with your phone number.
+2. Choose **API development tools** and create an application. Any title and short name work; choose **Desktop**.
+3. Copy the **API ID** and **API hash**.
+4. In the dashboard, open **Signal sources > Your Telegram account**. Enter both and your phone number.
+5. Telegram sends a code to your Telegram app. Enter it in the dashboard, and your two-step password if you have one.
+6. Find the signal chat and press **Read this chat**.
+
+Never put the code, the password or the API hash anywhere else, including a chat with an AI assistant.
+
+**What it reads.** Only the chat you chose, and only messages sent after you chose it. It looks every three seconds. In a
+group, only messages from administrators count. The agent has no function to send, change or delete anything.
+
+**What to know first**
+
+- The sign-in is stored encrypted in the agent's database, and the key is in the `.env` file of the agent's folder. Someone
+  with both could use your whole Telegram account. Do not share the folder or its backups.
+- Telegram offers this kind of access to everyone, but it can limit accounts it finds suspicious. A second Telegram account that
+  is a member of the channel avoids that risk.
+- A deleted message is not noticed. If the channel deletes a signal instead of cancelling it, the agent still has it.
+- Check that the channel's own rules allow this.
+
+**To stop**, press **Sign out**. You can also end **AurumDesk Agent** in Telegram under **Settings > Devices**.
+
+**To try it safely**, choose **Saved Messages** first and send yourself a signal.
+
+## With a bot
+
+
+### 1. Create a bot
+
+1. In Telegram, open **@BotFather**. Check for the blue verified mark.
+2. Send `/newbot`, choose a name and a username.
+3. Copy the token. Anyone who has it can control the bot, so do not share it or paste it into a chat.
+4. In the dashboard, open **Signal sources**, paste the token and press **Connect**.
+
+Use a new bot just for the agent. A bot can only be read by one program.
+
+### 2. Choose how signals arrive
+
+**Read the channel directly.** This is automatic, but only a channel administrator can set it up. They open the
+channel, then **Administrators > Add administrator**, and add your bot. It needs no extra rights.
+
+**Forward messages yourself.** This works without help from the channel.
+
+1. Open a chat with your bot and press **Start**.
+2. Forward each signal and update to it. The agent uses the original time, so an old signal counts as expired.
+3. If the channel blocks forwarding, copy the text and send it to the bot. The time then counts from when you send it.
+
+If a message was edited, forward it again. The agent treats it as the same message.
+
+### 3. Allow it
+
+The channel or chat appears in **Signal sources**. Press **Allow**, but only for ones you recognise: anyone can find a
+bot and write to it. Messages sent before that are not kept.
+
+## Charts
+
+Send the original picture instead of a screenshot when you can; prices are then larger. For a chart that only exists in
+WhatsApp, share it to Saved Messages or your bot, whichever the agent reads. The time then counts from when you send it.
+
+## Check it
+
+Send a test, then look at **Live signals > All messages**.
