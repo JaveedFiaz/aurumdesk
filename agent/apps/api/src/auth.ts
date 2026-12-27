@@ -42,6 +42,26 @@ export class Auth {
     });
   }
 
+  /** A new name and password for the owner who forgot them. The code is only readable where the agent is hosted. Nothing else changes. */
+  async reset(username: string, password: string, code: string): Promise<{ user: SessionUser; token: string }> {
+    if (!this.config.RESET_CODE) throw new HttpError(403, 'Resetting is not set up. Add RESET_CODE where the agent is hosted.');
+    if (!timingSafeEqual(digest(code), digest(this.config.RESET_CODE))) {
+      await writeAudit(this.db, { level: 'WARN', category: 'SECURITY', event: 'RESET_FAILED', message: 'Someone tried to reset the sign-in with a wrong code' });
+      throw new HttpError(403, 'This reset code is not right.');
+    }
+    const hash = await hashPassword(password);
+    return transaction(this.db, async (tx) => {
+      const { rows } = await tx.query<SessionUser>("SELECT id FROM users WHERE role = 'OWNER' ORDER BY created_at LIMIT 1 FOR UPDATE"), id = rows[0]?.id;
+      if (!id) throw new HttpError(409, 'There is no owner account yet.');
+      if ((await tx.query('SELECT 1 FROM users WHERE lower(username) = lower($1) AND id <> $2', [username, id])).rows.length) throw new HttpError(409, 'Another account has this name.');
+      const user = (await tx.query<SessionUser>('UPDATE users SET username = $2, password_hash = $3 WHERE id = $1 RETURNING id, username, role', [id, username, hash])).rows[0]!;
+      // Every device has to sign in again.
+      await tx.query('DELETE FROM sessions WHERE user_id = $1', [id]);
+      await writeAudit(tx, { level: 'WARN', category: 'SECURITY', event: 'SIGN_IN_RESET', message: 'The owner set a new name and password with the reset code', actorId: id });
+      return { user, token: await this.open(tx, id) };
+    });
+  }
+
   async login(username: string, password: string): Promise<{ user: SessionUser; token: string }> {
     const { rows } = await this.db.query<SessionUser & { password_hash: string; disabled_at: Date | null }>(
       'SELECT id, username, role, password_hash, disabled_at FROM users WHERE lower(username) = lower($1)', [username]);

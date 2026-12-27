@@ -10,6 +10,7 @@ The whole agent can run on a hosting service, so one link works on every device.
 | `DATABASE_URL`, `REDIS_URL` | internal addresses of a PostgreSQL 16+ and a Key Value service (no eviction) in the same region |
 | `ENCRYPTION_KEY` | 32 random bytes in base64. Keep a copy |
 | `SETUP_CODE` | at least 24 random characters |
+| `RESET_CODE` | at least 24 other random characters. **Forgot username or password?** on the sign-in page asks for it |
 
 Open `https://ADDRESS/#setup=SETUP_CODE` once and create the owner account. Without the code nobody can create it, and afterwards the code does nothing.
 

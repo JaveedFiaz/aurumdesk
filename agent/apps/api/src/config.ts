@@ -22,6 +22,8 @@ const schema = z.object({
   PHONE_URL: z.string().regex(/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+\.ts\.net$/, 'must look like https://pc.example.ts.net').optional(),
   /** The https address when the agent runs on a hosting service instead of the owner's PC. */
   PUBLIC_URL: z.string().regex(/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+$/, 'must look like https://agent.example.com').optional(),
+  /** Lets the owner choose a new name and password when they forgot them. */
+  RESET_CODE: z.string().min(24, 'must have at least 24 characters').optional(),
   /** Needed once, to create the owner account. Required with PUBLIC_URL, or the first stranger could own the agent. */
   SETUP_CODE: z.string().min(24, 'must have at least 24 characters').optional(),
   /** Must be 1 to listen on anything but loopback. Set only inside a container. */

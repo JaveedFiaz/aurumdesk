@@ -17,6 +17,13 @@ export function authRoutes(app: FastifyInstance, auth: Auth) {
     return { user };
   });
 
+  app.post('/api/auth/reset', limited, async (req, reply) => {
+    const { username, password, code } = credentialsSchema.extend({ code: z.string().trim().min(1).max(200) }).parse(req.body);
+    const { user, token } = await auth.reset(username, password, code);
+    auth.setCookie(reply, token);
+    return { user };
+  });
+
   app.post('/api/auth/login', limited, async (req, reply) => {
     const { username, password } = loginSchema.parse(req.body);
     const { user, token } = await auth.login(username, password);

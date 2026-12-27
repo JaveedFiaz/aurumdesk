@@ -4,10 +4,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { client, KEY, OWNER, startApp, TEST_DB, TEST_REDIS, testConfig } from './helpers.js';
 
-const URL_ = 'https://agent.example.com', CODE = 'a-long-one-time-setup-code-123';
+const URL_ = 'https://agent.example.com', CODE = 'a-long-one-time-setup-code-123', RESET = 'a-different-long-reset-code-456';
 const web = { host: 'agent.example.com', origin: URL_ };
 let ctx: Awaited<ReturnType<typeof startApp>>;
-beforeAll(async () => { ctx = await startApp({ env: { PUBLIC_URL: URL_, SETUP_CODE: CODE } }); });
+beforeAll(async () => { ctx = await startApp({ env: { PUBLIC_URL: URL_, SETUP_CODE: CODE, RESET_CODE: RESET } }); });
 afterAll(() => ctx.close());
 
 describe('on a hosting service', () => {
@@ -60,5 +60,18 @@ describe('on a hosting service', () => {
     // The program's own tests, against the stand-in for MetaTrader 5.
     execFileSync('python3', ['-B', fileURLToPath(new URL('../../../bridge/test_exness.py', import.meta.url))], { stdio: 'pipe' });
     expect(text).toContain("http://127.0.0.1:4000");
+  });
+  it('gives the owner a new sign-in only with the reset code, and signs every device out', async () => {
+    const api = client(ctx.app), next = { username: 'new-name', password: 'a brand new password 9' };
+    const { cookie } = await api('POST', '/api/auth/login', OWNER, web);
+    for (const code of ['wrong', CODE]) expect((await api('POST', '/api/auth/reset', { ...next, code }, web)).status).toBe(403);
+    expect((await api('POST', '/api/auth/reset', { ...next, password: 'short', code: RESET }, web)).status).toBe(400);
+    expect((await api('POST', '/api/auth/login', OWNER, web)).status).toBe(200);
+    const done = await api('POST', '/api/auth/reset', { ...next, code: ` ${RESET} ` }, web);
+    expect(done).toMatchObject({ status: 200, body: { user: { username: 'new-name', role: 'OWNER' } } });
+    expect((await client(ctx.app, cookie)('GET', '/api/auth/session', undefined, web)).body.user).toBeNull();
+    expect((await api('POST', '/api/auth/login', OWNER, web)).status).toBe(401);
+    expect((await api('POST', '/api/auth/login', next, web)).status).toBe(200);
+    expect((await ctx.db.query('SELECT count(*)::int AS n FROM users')).rows[0].n).toBe(1);
   });
 });

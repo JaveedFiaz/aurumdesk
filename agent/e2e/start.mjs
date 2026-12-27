@@ -21,6 +21,7 @@ const env = {
   ...process.env, DATABASE_URL, PORT: '4100', TELEGRAM_API_URL: telegram.url, YOUTUBE_API_URL: youtube.url, MARKET_DATA_URL: process.env.REAL_MARKET ? 'https://data-api.binance.vision' : market.url, HOST: '127.0.0.1',
   REDIS_URL: process.env.TEST_REDIS_URL ?? 'redis://127.0.0.1:56379',
   ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
+  RESET_CODE: 'reset-code-for-the-browser-test',
 };
 // The real program for the owner's PC, with a stand-in for MetaTrader 5. It waits until the test writes a price.
 mkdirSync('test-results', { recursive: true });
