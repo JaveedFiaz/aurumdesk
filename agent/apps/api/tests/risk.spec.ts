@@ -46,6 +46,14 @@ describe('a size fixed by the owner', () => {
     expect(failed({ risk: { ...risk, maxLeverage: 1, maxCombinedRiskPct: 5 }, ...account(5000) })).toEqual(['leverage']);
     expect(failed({ risk, contract: { minLot: 0.1, lotStep: 0.1 } })).toEqual(['lots']);
   });
+  it('fits a balance of 1000 with the limits the owner chose for it', () => {
+    const own = { fixedLots: { XAUUSD: 0.02, BTCUSD: 0.02 }, maxCombinedRiskPct: 3, maxDailyLossPct: 4 }, costs = { slippage: 0.2 };
+    expect(riskConfigSchema.safeParse({ ...DEFAULT_RISK, ...own }).success).toBe(true);
+    expect(run({ risk: own, costs, ...account(1000) })).toMatchObject({ outcome: 'PASS', volume: 0.02 });
+    // Next to a Bitcoin trade, and after a gold trade that was lost.
+    expect(run({ risk: own, costs, ...account(1000), open: [{ risk: 7.2, exposure: 1200 }] }).outcome).toBe('PASS');
+    expect(run({ risk: own, costs, account: { equity: 981, freeMargin: 981 }, day: { startEquity: 1000, realized: -19 } }).outcome).toBe('PASS');
+  });
   it('leaves other markets on the percentage and refuses absurd sizes', () => {
     expect(run({ risk: { fixedLots: { BTCUSD: 0.03 } } }).volume).toBe(run().volume);
     expect(riskConfigSchema.safeParse({ ...DEFAULT_RISK, fixedLots: { XAUUSD: 11 } }).success).toBe(false);
