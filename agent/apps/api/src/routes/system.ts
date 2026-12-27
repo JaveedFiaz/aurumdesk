@@ -63,9 +63,16 @@ export function systemRoutes(app: FastifyInstance, d: { db: Db; bus: Bus; settin
   });
 
   app.get('/api/market', viewer, async (req) => {
-    const { interval } = z.object({ interval: z.enum(MARKET_INTERVALS).default('1m') }).parse(req.query);
-    return await d.exness.view(interval) ?? d.market.view(interval);
+    const { interval, tail } = z.object({ interval: z.enum(MARKET_INTERVALS).default('1m'), tail: z.coerce.number().int().min(2).max(120).optional() }).parse(req.query);
+    const view = await d.exness.view(interval) ?? await d.market.view(interval);
+    // A dashboard that has the candles already only needs the newest ones.
+    return tail ? { ...view, markets: view.markets.map((m) => ({ ...m, candles: m.candles.slice(-tail) })) } : view;
   });
+  app.get('/api/market/history', viewer, async (req) => {
+    const { id, interval, before } = z.object({ id: z.string().max(8), interval: z.enum(MARKET_INTERVALS), before: z.coerce.number().int().positive().max(8.64e15) }).parse(req.query);
+    return { candles: await d.exness.history(id, interval, before) ?? await d.market.history(id, interval, before) };
+  });
+  app.get('/api/market/areas', viewer, async () => await d.exness.plans() ?? d.market.plans());
 
   app.get('/api/logs', viewer, async (req) => ({ logs: await listAudit(d.db, logQuery.parse(req.query)) }));
 

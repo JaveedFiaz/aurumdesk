@@ -1,27 +1,83 @@
 'use client';
-import type { Market, MarketInterval, MarketView, Signal } from '@agent/shared';
-import { useEffect, useState } from 'react';
+import type { Candle, Market, MarketInterval, MarketView, PlanView, Signal } from '@agent/shared';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, errorText } from '../../lib/api';
+import { join } from './view';
 
 export const COLOR: Record<string, string> = { GOLD: '#ffc94d', BTC: '#ff9f5a', ETH: '#a9b8ff', EUR: '#7fd1ff', XAG: '#d5dde6', GBP: '#c3a6ff', JPY: '#ff9ec4', OIL: '#7ef0c0', SOL: '#c3a6ff', BNB: '#ffe27a', XRP: '#f2f6f8', ADA: '#7ef0c0' };
 
-/** Prices every 2 seconds while the page is visible. Old prices stay on screen with a warning. */
+/** Prices every second while the page is visible. After the first time only the newest candles are fetched. Old prices stay on screen with a warning. */
 export function useMarkets(interval: MarketInterval) {
   const [state, set] = useState<{ view: MarketView | null; error: string }>({ view: null, error: '' });
   useEffect(() => {
-    let stop = false, timer: ReturnType<typeof setTimeout>;
+    let stop = false, timer: ReturnType<typeof setTimeout>, held: MarketView | null = null;
     const load = async () => {
       if (!document.hidden) {
-        try { const view = await api<MarketView>('GET', `/market?interval=${interval}`); if (!stop) set({ view, error: '' }); }
+        try {
+          let view = await api<MarketView>('GET', `/market?interval=${interval}${held ? '&tail=4' : ''}`);
+          if (held) {
+            const old = new Map(held.markets.map((m) => [m.id, m.candles]));
+            // After a pause, or with other markets, the newest candles do not fit on the old ones.
+            const fits = view.source === held.source && view.markets.length === held.markets.length && view.markets.every((m) => (old.get(m.id)?.at(-1)?.[0] ?? -1) >= m.candles[0]![0]);
+            view = fits ? { ...view, markets: view.markets.map((m) => ({ ...m, candles: join(old.get(m.id)!, m.candles).slice(-120) })) } : await api<MarketView>('GET', `/market?interval=${interval}`);
+          }
+          held = view;
+          if (!stop) set({ view, error: '' });
+        }
         catch (e) { if (!stop) set((s) => ({ ...s, error: errorText(e) })); }
       }
-      if (!stop) timer = setTimeout(load, 2000);
+      if (!stop) timer = setTimeout(load, 1000);
     };
     void load();
     return () => { stop = true; clearTimeout(timer); };
   }, [interval]);
   // After switching the candle length, the previous candles are not shown under the new name.
   return { markets: state.view?.interval === interval ? state.view.markets : null, source: state.view?.source ?? null, error: state.error };
+}
+
+/** The areas of every market, worked out by the agent about every two minutes. */
+export function usePlans(): { plans: PlanView | null; error: string } {
+  const [state, set] = useState<{ plans: PlanView | null; error: string }>({ plans: null, error: '' });
+  useEffect(() => {
+    let stop = false, timer: ReturnType<typeof setTimeout>;
+    const load = async () => {
+      let wait = 60_000;
+      if (!document.hidden) {
+        try { const plans = await api<PlanView>('GET', '/market/areas', undefined, 20); if (!stop) set({ plans, error: '' }); if (!plans.markets.length) wait = 5_000; }
+        catch (e) { wait = 10_000; if (!stop) set((s) => ({ ...s, error: errorText(e) })); }
+      } else wait = 5_000;
+      if (!stop) timer = setTimeout(load, wait);
+    };
+    void load();
+    return () => { stop = true; clearTimeout(timer); };
+  }, []);
+  return state;
+}
+
+/** All loaded candles of the market on the chart. `older` fetches more when the chart is moved back. */
+export function useCandles(m: Market | null, interval: MarketInterval, source: string | null) {
+  const key = m ? `${source} ${m.id} ${interval}` : '';
+  const store = useRef<{ key: string; list: Candle[]; from: Candle[] | null; busy: boolean; done: boolean }>({ key: '', list: [], from: null, busy: false, done: false });
+  const [, draw] = useState(0);
+  const s = store.current;
+  if (s.key !== key) store.current = { key, list: m?.candles ?? [], from: m?.candles ?? null, busy: false, done: false };
+  else if (m && s.from !== m.candles) { const list = join(s.list, m.candles); if (list === m.candles) s.done = false; s.list = list; s.from = m.candles; }
+  const older = useCallback(async () => {
+    const at = store.current, id = at.key.split(' ')[1], length = at.key.split(' ')[2];
+    if (at.busy || at.done || !at.list.length) return;
+    at.busy = true;
+    try {
+      const { candles } = await api<{ candles: Candle[] }>('GET', `/market/history?id=${id}&interval=${length}&before=${at.list[0]![0]}`);
+      if (store.current !== at) return;
+      const more = candles.filter((c) => c[0] < at.list[0]![0]);
+      if (more.length) at.list = [...more, ...at.list];
+      // Enough for a long look back, without filling the phone's memory.
+      at.done = more.length < 2 || at.list.length > 6000;
+      draw((n) => n + 1);
+    } catch { await new Promise((r) => setTimeout(r, 3000)); }
+    finally { at.busy = false; }
+  }, []);
+  return { list: store.current.list, older };
 }
 
 export const last = (m: Market) => m.candles.at(-1)![4];
@@ -31,9 +87,10 @@ export function place(m: Market): number {
   const lo = Math.min(...m.candles.map((c) => c[3])), hi = Math.max(...m.candles.map((c) => c[2]));
   return hi > lo ? (last(m) - lo) / (hi - lo) : 0.5;
 }
-export function priceText(n: number): string {
-  const d = n >= 1000 ? 2 : n >= 10 ? 3 : 5;
-  return n.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
+/** `like` is the price whose decimals fit, for a distance. */
+export function priceText(value: number, like = value): string {
+  const n = like, d = n >= 1000 ? 2 : n >= 10 ? 3 : 5;
+  return value.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
 }
 export const pct = (n: number) => `${n > 0 ? '+' : ''}${n.toFixed(2)}%`;
 

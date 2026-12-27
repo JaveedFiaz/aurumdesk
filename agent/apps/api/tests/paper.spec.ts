@@ -504,3 +504,23 @@ it('shows Exness prices on the dashboard while the link runs', async () => {
   const m = (await api('GET', '/api/market?interval=1m')).body;
   expect(m).toMatchObject({ source: 'EXNESS', interval: '1m', markets: [{ id: 'GOLD', exact: true, candles: [[now - 60_000, 4319, 4321, 4318, 4320, 5], [now, 4320, 4322, 4319, 4321, 5]] }] });
 });
+
+it('finds areas and older candles from Exness prices, never from elsewhere', async () => {
+  // The link runs, but nothing has arrived for the areas yet.
+  await link.deliver();
+  expect((await api('GET', '/api/market/areas')).body).toMatchObject({ source: 'EXNESS', markets: [] });
+  const wave = (step: number) => Array.from({ length: 200 }, (_, i): [number, number, number, number, number, number] => {
+    const at = (k: number) => 4320 + 20 * Math.sin(k / 6), [o, c] = [at(i - 1), at(i)];
+    return [(Math.floor(Date.now() / step) - 199 + i) * step, o, Math.max(o, c) + 1, Math.min(o, c) - 1, c, 5];
+  });
+  Object.assign(link.candles, { 'XAUUSDm 15m': wave(900_000), 'XAUUSDm 1h': wave(3_600_000), 'XAUUSDm 4h': wave(14_400_000) });
+  for (let i = 0; i < 3; i++) await link.deliver();
+  const { status, body } = await api('GET', '/api/market/areas'), gold = body.markets.find((m: { id: string }) => m.id === 'GOLD');
+  expect(status).toBe(200);
+  expect(body.source).toBe('EXNESS');
+  expect(gold.exact).toBe(true);
+  expect(gold.areas.length).toBeGreaterThan(0);
+  const before = link.candles['XAUUSDm 15m']!.at(-50)![0], old = (await api('GET', `/api/market/history?id=GOLD&interval=15m&before=${before}`)).body.candles;
+  expect(old).toHaveLength(150);
+  expect(old.at(-1)[0]).toBeLessThan(before);
+});

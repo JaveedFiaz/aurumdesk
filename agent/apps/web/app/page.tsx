@@ -8,8 +8,9 @@ import { MarketChart } from '../components/market-chart';
 import { RiskSummary } from '../components/risk-summary';
 import { useAgent, useLive } from '../components/session';
 import { entryText, eventText, Reasons, StopText, Trade } from '../components/signal';
+import { Areas } from '../components/terminal/areas';
 import { Count } from '../components/terminal/canvas';
-import { useMarkets } from '../components/terminal/data';
+import { useMarkets, usePlans } from '../components/terminal/data';
 import { Journal, Verdict } from '../components/terminal/decisions';
 import { LiveChart } from '../components/terminal/live-chart';
 import { Markets, Race } from '../components/terminal/markets';
@@ -23,6 +24,7 @@ export default function OverviewPage() {
   const [marketId, setMarketId] = useState('BTC');
   const [interval, setInterval] = useState<MarketInterval>('1m');
   const { markets, source, error } = useMarkets(interval);
+  const { plans, error: planError } = usePlans();
   const { data, error: signalError } = useLive<{ signals: Signal[] }>('/signals?limit=7');
   const signals = data?.signals ?? null;
   const open = usePositions('open').data?.positions, closed = usePositions('closed').data?.positions, demoOpen = usePositions('open', 'DEMO').data?.positions, demoClosed = usePositions('closed', 'DEMO').data?.positions;
@@ -71,8 +73,9 @@ export default function OverviewPage() {
       {/* The public chart only stands in while Exness prices are missing. */}
       <div className={`mt-3 grid gap-3 ${source === 'BINANCE' ? 'xl:grid-cols-2' : ''}`}>
         {source === 'BINANCE' && <MarketChart />}
-        <LiveChart market={market} interval={interval} onInterval={setInterval} source={source} signals={mine} trades={ours} error={error} />
+        <LiveChart market={market} plan={(plans?.source === source && plans?.markets.find((m) => m.id === market?.id)) || null} interval={interval} onInterval={setInterval} source={source} signals={mine} trades={ours} error={error} />
       </div>
+      <Areas plans={plans} error={planError} selected={market?.id ?? ''} onSelect={(id) => { setMarketId(id); document.querySelector('[aria-label="Live candles"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }} />
 
       <div className="mt-3 grid gap-3 lg:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1.1fr)]">
         <Verdict signal={shown} />

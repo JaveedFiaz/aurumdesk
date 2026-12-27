@@ -23,6 +23,23 @@ it('serves live candles to signed-in users only', async () => {
       expect(candles.every(([t, o, h, l, c], i) => l <= Math.min(o, c) && h >= Math.max(o, c) && (i === 0 || t - candles[i - 1]![0] === 900_000))).toBe(true);
     }
     expect((await api('GET', '/api/market?interval=2d')).status).toBe(400);
+    const tail = (await api('GET', '/api/market?interval=15m&tail=4')).body as MarketView;
+    expect(tail.markets.map((m) => m.candles.length)).toEqual(Array(8).fill(4));
+
+    // Older candles for a chart that is moved back.
+    const first = markets[1]!.candles[0]![0], old = await api('GET', `/api/market/history?id=BTC&interval=15m&before=${first}`);
+    expect(old.body.candles).toHaveLength(500);
+    expect(old.body.candles.at(-1)[0]).toBe(first - 900_000);
+    expect((await api('GET', `/api/market/history?id=NONE&interval=15m&before=${first}`)).status).toBe(404);
+    expect((await api('GET', '/api/market/history?id=BTC&interval=15m&before=x')).status).toBe(400);
+
+    // The areas of every market, worked out once.
+    expect((await client(ctx.app)('GET', '/api/market/areas')).status).toBe(401);
+    const asked = market.state.requests.length, [plan] = await Promise.all([api('GET', '/api/market/areas'), api('GET', '/api/market/areas')]);
+    expect(plan.body.source).toBe('BINANCE');
+    expect(plan.body.markets.map((m: { id: string }) => m.id)).toEqual(markets.map((m) => m.id));
+    expect(market.state.requests.length - asked).toBe(24);
+    for (const m of plan.body.markets) for (const z of m.areas) expect(z.side === 'BUY' ? z.stop < z.low : z.stop > z.high).toBe(true);
   } finally { await ctx.close(); }
 });
 

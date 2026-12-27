@@ -7,6 +7,7 @@ A trading agent that reads signals from Telegram, checks them against fixed risk
 - [Backups and phone alerts](docs/CARE.md)
 - [Telegram](docs/TELEGRAM.md)
 - [Live streams](docs/YOUTUBE.md): Bullish Bull Master and Trade with Pat
+- [Buy and sell areas](docs/AREAS.md): what they show and how well they work
 - [One link for every device](docs/ONLINE.md), or [private phone access to your PC](docs/PHONE.md)
 - [What is finished, tested and missing](PROJECT_STATUS.md)
 

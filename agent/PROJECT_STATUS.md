@@ -15,6 +15,19 @@ Updated 2026-12-27. Current state: **Paper trading and orders on the Exness demo
 | 9. Final dashboard | Every page works with paper and demo trades |
 | 10. Reliability and deployment | Docker, Windows scripts, restart recovery, online hosting, encrypted backups, phone alerts |
 
+## Chart and areas
+
+| Requirement | State |
+|---|---|
+| Chart moves like other trading charts: swipe or drag in any direction, pinch or wheel zoom, stretch the price scale, cross hair, full screen, back to now | Done |
+| Older candles load while moving back. 4 hour and 1 day candles | Done |
+| Prices refresh every second instead of every two | Done |
+| Buy and sell areas, trends, stop and room to the next area for gold and every other market | Done |
+
+The areas were measured on 180 days of public prices and gave no advantage over random prices: [docs/AREAS.md](docs/AREAS.md). They are for planning and the agent never trades them.
+
+**Not tested:** a real iPhone or Android phone (touch was tested in Chrome's phone mode), and areas from real Exness prices.
+
 ## Phase 4, second part: live streams
 
 How it works: [docs/YOUTUBE.md](docs/YOUTUBE.md).
@@ -31,8 +44,8 @@ How it works: [docs/YOUTUBE.md](docs/YOUTUBE.md).
 
 | Check | Result |
 |---|---|
-| API, engine, rules, database and stream tests | 477 passed |
-| Browser tests: paper and demo trade; a stream shared from a real tab becomes a signal | 2 passed |
+| API, engine, rules, database and stream tests | 481 passed |
+| Browser tests: paper and demo trade with chart gestures; reset of the sign-in; a stream shared from a real tab becomes a signal | 3 passed |
 
 **Not tested:** a real YouTube key, a real stream, and Chrome's speech recognition with real speech. The browser test shares a real tab with a drawn chart, and the words come from a stand-in.
 

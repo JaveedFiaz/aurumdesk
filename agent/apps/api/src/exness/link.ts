@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import type { Candle, ExnessLink, Market, MarketInterval, MarketView } from '@agent/shared';
+import { PLAN_LENGTHS, planOf, type Candle, type ExnessLink, type Market, type MarketInterval, type MarketView, type PlanLength, type PlanView } from '@agent/shared';
 import { z } from 'zod';
 import { audit } from '../audit.js';
 import type { Bus } from '../bus.js';
@@ -70,7 +70,8 @@ const MARKETS: Omit<Market, 'candles' | 'exact'>[] = [
   { id: 'XAG', name: 'Silver', instrument: 'XAGUSD' }, { id: 'GBP', name: 'Pound', instrument: 'GBPUSD' }, { id: 'JPY', name: 'Yen', instrument: 'USDJPY' }, { id: 'OIL', name: 'US oil', instrument: 'USOIL' },
 ];
 const SILENT_MS = 15_000;
-const KEEP: Record<CandleLength, number> = { '1m': 120, '5m': 300, '15m': 120, '30m': 120, '1h': 120, '4h': 120, '1d': 120 };
+/** Enough to move a chart back and to find areas. The program on the PC sends at most 1000 at once. */
+const KEEP = 600, FULL_AT_ONCE = 8, PLAN_MS = 60_000;
 
 /** "XAUUSDm" and "XAUUSD.r" are gold. "US500_x100" is something else and keeps its own name. */
 export function plainName(s: string): string | null {
@@ -88,6 +89,7 @@ export class ExnessPrices {
   private catalogueDone = false;
   private readonly ids = new Map<string, string>();
   private readonly held = new Map<string, Candle[]>();
+  private plan: PlanView | null = null;
   private readonly watched = new Map<CandleLength, number>();
   private replays!: Replays;
   private paper!: PaperEngine;
@@ -121,7 +123,7 @@ export class ExnessPrices {
     if (!d.account.demo) await this.refuse('MetaTrader 5 is signed in to a real account. Sign in to your Exness demo account instead.');
     if (!/exness/i.test(`${d.account.company} ${d.account.server}`)) await this.refuse(`MetaTrader 5 is signed in to ${d.account.company || 'another broker'}, not to Exness.`);
     // Another account can have other symbols and contracts.
-    if (this.account && (this.account.server !== d.account.server || this.account.currency !== d.account.currency)) { this.catalogueDone = false; this.held.clear(); }
+    if (this.account && (this.account.server !== d.account.server || this.account.currency !== d.account.currency)) { this.catalogueDone = false; this.held.clear(); this.plan = null; }
     this.account = d.account;
     if (d.trading && d.trading.key !== this.key) await this.anotherAccount(d.trading.key);
     if (d.catalogue) { await this.store(d.catalogue, true); this.catalogueDone = true; }
@@ -209,14 +211,16 @@ export class ExnessPrices {
     const lengths = [...this.watched].filter(([, at]) => Date.now() - at < 30_000).map(([l]) => l);
     const candles = new Map<string, { symbol: string; length: CandleLength }>();
     const add = (symbol: string, length: CandleLength) => candles.set(`${symbol} ${length}`, { symbol, length });
+    // What a waiting signal needs comes first.
     for (const x of list) {
-      if (names.includes(x.name ?? x.symbol)) lengths.forEach((l) => add(x.symbol, l));
       for (const s of signals) if (s.plan && [x.name, x.symbol].includes(s.instrument)) add(x.symbol, candleLength(s.timeframe));
     }
+    for (const l of lengths) for (const x of list) if (names.includes(x.name ?? x.symbol)) add(x.symbol, l);
+    let full = 0;
     return {
       catalogue: false,
       prices: [...list, ...extra].filter((x) => this.ids.has(x.symbol)).map((x) => ({ symbol: x.symbol, after: trading.has(x.id) && x.cursor !== null ? Number(x.cursor) : null })),
-      candles: [...candles.values()].map((c) => ({ ...c, count: this.missing(c.symbol, c.length) })),
+      candles: [...candles.values()].map((c) => ({ ...c, count: this.missing(c.symbol, c.length) })).filter((c) => c.count < KEEP || full++ < FULL_AT_ONCE),
       history: await this.replays.next(clock),
     };
   }
@@ -225,15 +229,15 @@ export class ExnessPrices {
 
   private missing(symbol: string, length: CandleLength): number {
     const last = this.held.get(`${symbol} ${length}`)?.at(-1)?.[0];
-    if (!last) return KEEP[length];
-    return Math.min(KEEP[length], Math.max(2, Math.ceil((Date.now() - last) / CANDLE_MS[length]) + 1));
+    if (!last) return KEEP;
+    return Math.min(KEEP, Math.max(2, Math.ceil((Date.now() - last) / CANDLE_MS[length]) + 1));
   }
 
   private keep(symbol: string, length: CandleLength, list: Candle[], clock: number): void {
     if (!list.length) return;
     const key = `${symbol} ${length}`, next = list.map((c): Candle => [c[0] - clock, c[1], c[2], c[3], c[4], c[5]]).sort((a, b) => a[0] - b[0]);
     const before = (this.held.get(key) ?? []).filter((c) => c[0] < next[0]![0]);
-    this.held.set(key, [...before, ...next].slice(-KEEP[length]));
+    this.held.set(key, [...before, ...next].slice(-KEEP));
   }
 
   candles(symbol: string, length: CandleLength): Candle[] | null { return this.held.get(`${symbol} ${length}`) ?? null; }
@@ -242,12 +246,40 @@ export class ExnessPrices {
   async view(interval: MarketInterval): Promise<MarketView | null> {
     if (!this.live) return null;
     this.watched.set(interval, Date.now());
-    const { rows } = await this.db.query<{ name: string; symbol: string }>("SELECT DISTINCT ON (name) name, symbol FROM instruments WHERE broker='EXNESS' AND tradable AND name = ANY($1) ORDER BY name, symbol = name DESC, length(symbol), symbol", [MARKETS.map((m) => m.instrument)]);
+    const rows = await this.symbols();
     const markets = MARKETS.flatMap((m): Market[] => {
       const row = rows.find((r) => r.name === m.instrument), candles = row && this.candles(row.symbol, interval)?.slice(-120);
       return candles && candles.length > 1 ? [{ ...m, exact: true, candles }] : [];
     });
     return markets.length ? { source: 'EXNESS', interval, markets } : null;
+  }
+
+  private async symbols(): Promise<{ name: string; symbol: string }[]> {
+    return (await this.db.query<{ name: string; symbol: string }>("SELECT DISTINCT ON (name) name, symbol FROM instruments WHERE broker='EXNESS' AND tradable AND name = ANY($1) ORDER BY name, symbol = name DESC, length(symbol), symbol", [MARKETS.map((m) => m.instrument)])).rows;
+  }
+
+  /** Candles before a moment, or null while the link is off. */
+  async history(id: string, interval: MarketInterval, before: number): Promise<Candle[] | null> {
+    if (!this.live) return null;
+    const m = MARKETS.find((x) => x.id === id), row = m && (await this.symbols()).find((r) => r.name === m.instrument);
+    if (!row) throw new HttpError(404, 'This market is not shown.');
+    return (this.candles(row.symbol, interval) ?? []).filter((c) => c[0] < before).slice(-500);
+  }
+
+  /** The areas of every market, or null while the link is off. Empty while the candles are still on their way. Never mixed with prices from elsewhere. */
+  async plans(): Promise<PlanView | null> {
+    if (!this.live) return null;
+    for (const l of PLAN_LENGTHS) this.watched.set(l, Date.now());
+    if (this.plan && Date.now() - Date.parse(this.plan.at) < PLAN_MS) return this.plan;
+    const rows = await this.symbols();
+    const markets = MARKETS.flatMap((m) => {
+      const row = rows.find((r) => r.name === m.instrument), sets = row && PLAN_LENGTHS.map((l) => this.candles(row.symbol, l));
+      return sets?.every((c) => c && c.length > 20) ? [planOf({ ...m, exact: true }, Object.fromEntries(PLAN_LENGTHS.map((l, i) => [l, sets[i]!])) as Record<PlanLength, Candle[]>)] : [];
+    });
+    const view: PlanView = { source: 'EXNESS', at: new Date().toISOString(), markets };
+    // Kept only when complete, so markets that are still loading appear soon.
+    if (markets.length && markets.length === rows.length) this.plan = view;
+    return view;
   }
 
   async status(): Promise<ExnessLink> {

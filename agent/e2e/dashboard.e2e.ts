@@ -53,6 +53,38 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   const look = () => candles.locator('canvas').evaluate((c: HTMLCanvasElement) => c.toDataURL());
   const before = await look();
   await expect.poll(look).not.toBe(before);
+
+  // The chart moves like others: drag back in time, zoom with the wheel, and return to now.
+  const board = candles.getByRole('group', { name: /^Chart\./ }), now = candles.getByRole('button', { name: 'Now' });
+  await board.scrollIntoViewIfNeeded();
+  const box = (await board.boundingBox())!, [cx, cy] = [box.x + box.width / 3, box.y + box.height / 3];
+  await expect(now).toHaveCount(0);
+  const older = page.waitForResponse((r) => r.url().includes('/market/history?id=GOLD&interval=15m') && r.ok());
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx + 260, cy + 4, { steps: 8 });
+  await page.mouse.up();
+  await expect(now).toBeVisible();
+  for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 240);
+  await board.press('ArrowLeft');
+  for (let i = 0; i < 12; i++) await page.mouse.wheel(-900, 0);
+  await older;
+  await now.click();
+  await expect(now).toHaveCount(0);
+  await board.press('ArrowUp');
+  await expect(now).toBeVisible();
+  await board.dblclick({ position: { x: 200, y: 100 } });
+  await expect(now).toHaveCount(0);
+  await candles.getByRole('button', { name: 'Full screen' }).click();
+  await expect.poll(async () => (await candles.boundingBox())!.width).toBe(page.viewportSize()!.width);
+  await page.keyboard.press('Escape');
+  await expect(candles.getByRole('button', { name: 'Full screen' })).toBeVisible();
+
+  // Areas for every market. A click shows that market.
+  const areas = page.getByRole('region', { name: 'Buy and sell areas' });
+  await expect(areas.getByRole('button')).toHaveCount(8);
+  await areas.getByRole('button', { name: /Bitcoin/ }).click();
+  await expect(candles.getByRole('heading', { name: 'Bitcoin' })).toBeVisible();
   await page.getByRole('link', { name: 'Positions', exact: true }).click();
   await expect(page.getByText('No open positions.')).toBeVisible();
   await page.getByRole('link', { name: 'Trade history' }).click();

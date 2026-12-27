@@ -180,7 +180,7 @@ export interface Position {
 /** Sent while trades are open. `price` and `openPnl` for each open position by id. */
 export interface LiveFigures { account: Overview['account']; positions: Record<string, { price: number | null; openPnl: number | null }> }
 
-export const MARKET_INTERVALS = ['1m', '5m', '15m', '1h'] as const;
+export const MARKET_INTERVALS = ['1m', '5m', '15m', '1h', '4h', '1d'] as const;
 export type MarketInterval = (typeof MARKET_INTERVALS)[number];
 /** Open time (ms), open, high, low, close, volume. */
 export type Candle = [number, number, number, number, number, number];

@@ -73,6 +73,8 @@
   .btn-bad { --tint: #d8344a; --tint-low: #a91b2d; --edge: #ffb3bb66; --glow: #ff3b52a6; }
   .btn-stop { --tint: #e02c41; --tint-low: #b01327; --edge: #ffc2c880; --glow: #ff2d45; animation: breathe 3.2s ease-in-out infinite; }
 
+  /* iPhones cannot put a part of a page on the full screen, so the chart covers the page instead. */
+  .full-chart { position: fixed; inset: 0; z-index: 80; border-radius: 0; background: #060c10; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
   .icon-btn {
     @apply grid size-10 shrink-0 place-items-center rounded-full border border-white/15 text-dim hover:text-ink aria-pressed:border-transparent aria-pressed:bg-blue aria-pressed:text-ground pointer-coarse:size-11;
     background: linear-gradient(180deg, #ffffff1c, #ffffff08); box-shadow: inset 0 1px 1px #ffffff47; transition: transform .55s var(--ease-spring), color .2s;
