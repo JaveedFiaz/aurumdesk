@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export * from './chart-geometry.js';
+export * from './chart-reader.js';
 export * from './paper.js';
 export * from './risk.js';
 export * from './signals.js';
@@ -52,6 +54,8 @@ export const riskConfigSchema = z
     marketSignalMinutes: z.number().int().min(1).max(240),
     /** A limit or stop order signal is too old after this. */
     pendingSignalHours: z.number().int().min(1).max(168),
+    /** A plan from Telegram enters only after the price reached its area, a candle closed back out of it and the price returned. */
+    telegramRetest: z.boolean().default(true),
     /** Broker symbols that must never be traded. */
     blockedInstruments: z
       .array(z.string().trim().toUpperCase().regex(/^[A-Z0-9._#-]{2,32}$/, 'Use broker symbols such as XAUUSD'))
@@ -82,6 +86,7 @@ export const DEFAULT_RISK: RiskConfig = {
   dailyResetHourUtc: 0,
   marketSignalMinutes: 15,
   pendingSignalHours: 24,
+  telegramRetest: true,
   blockedInstruments: [],
 };
 
@@ -215,7 +220,9 @@ export type RealtimeEvent =
   /** The state of a signal source changed: read it again. */
   | { type: 'sources' }
   /** For the worker: the Telegram settings changed. */
-  | { type: 'telegram' };
+  | { type: 'telegram' }
+  /** Something about the YouTube channel changed that its watcher must know. */
+  | { type: 'youtube' };
 
 export interface TelegramChat {
   id: string;
@@ -246,3 +253,23 @@ export interface TelegramAccount {
   step: { need: 'CODE' | 'PASSWORD'; sentTo: string } | null;
 }
 export interface SourceCheck { ok: boolean; text: string }
+
+export interface StreamChannel {
+  id: string;
+  title: string;
+  live: { videoId: string; title: string; since: string } | null;
+  /** While this channel is live, no new trade comes from Telegram. */
+  leads: boolean;
+  /** Used when neither the speech nor the chart names a market. */
+  market: string | null;
+  /** Trade without asking when the words and the drawn box agree. */
+  auto: boolean;
+}
+export interface YouTubeSource {
+  status: 'NOT_CONFIGURED' | 'CONNECTED' | 'DISCONNECTED' | 'PAUSED';
+  detail: string;
+  hasKey: boolean;
+  channels: StreamChannel[];
+}
+/** What the agent made of one picture or passage of a stream. */
+export interface StreamAnswer { state: 'NOTHING' | 'BUSY' | 'DRAWN' | 'WAITING' | 'KNOWN' | 'UNREADABLE' | 'SIGNAL'; text: string }

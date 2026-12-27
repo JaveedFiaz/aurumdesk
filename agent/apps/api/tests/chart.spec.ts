@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { ExtractedEvent } from '@agent/shared';
 import sharp from 'sharp';
 import { afterAll, describe, expect, it } from 'vitest';
-import { fitScale } from '../src/chart/geometry.js';
+import { fitScale } from '@agent/shared';
 import { TextReader } from '../src/chart/ocr.js';
 import { pictureType, readChart } from '../src/chart/read.js';
 import { chartEvents, withChart } from '../src/chart/signal.js';

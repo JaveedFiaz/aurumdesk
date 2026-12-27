@@ -20,6 +20,7 @@ const TITLES: Record<string, string> = {
   DEMO_OPENED: 'Exness demo: trade opened', DEMO_PARTLY_CLOSED: 'Exness demo: part closed', DEMO_CLOSED: 'Exness demo: trade closed',
   DEMO_NOT_TRADED: 'Exness demo: not traded', DEMO_REJECTED: 'Exness demo: order refused', DEMO_UNCERTAIN: 'Exness demo: order unclear', DEMO_CHANGE_FAILED: 'Exness demo needs a look', DEMO_ACCOUNT_CHANGED: 'Another demo account',
   SIGNAL_NEEDS_APPROVAL: 'Your approval is needed', PAPER_ASKS: 'Your approval is needed',
+  YOUTUBE_LIVE: 'Live stream started',
   DAILY_LOCK: 'Daily loss limit reached', EXNESS_PROBLEM: 'Exness prices stopped', EXNESS_SILENT: 'Exness prices stopped', COMPONENT_DOWN: 'Part of the agent is down',
 };
 /** What the phone shows for a log entry, or null when it is not worth an alert. */
@@ -28,7 +29,7 @@ export function alertFor(e: Pick<LogEntry, 'event' | 'message' | 'data'>): { tit
   if (!title) return null;
   const approval = /APPROVAL|ASKS/.test(e.event), trade = /^(PAPER|DEMO)_/.test(e.event);
   // The same tag replaces the earlier alert on the phone, so one trade does not fill the screen.
-  return { title, body: e.message.replace(/^(Paper|Demo): /, (x) => (e.event.startsWith('PAPER') ? x : '')).slice(0, 300), tag: `${e.event.split('_')[0]}:${String(e.data.signalId ?? e.event)}`, url: approval ? '/approvals/' : trade ? '/positions/' : '/logs/' };
+  return { title, body: e.message.replace(/^(Paper|Demo): /, (x) => (e.event.startsWith('PAPER') ? x : '')).slice(0, 300), tag: `${e.event.split('_')[0]}:${String(e.data.signalId ?? e.event)}`, url: e.event === 'YOUTUBE_LIVE' ? '/live/' : approval ? '/approvals/' : trade ? '/positions/' : '/logs/' };
 }
 
 export type Send = (device: { endpoint: string; keys: { p256dh: string; auth: string } }, payload: string, keys: { publicKey: string; privateKey: string }) => Promise<void>;

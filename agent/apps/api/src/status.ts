@@ -8,7 +8,7 @@ const HEARTBEAT_STALE_MS = 30_000;
 
 const LABELS: Record<string, string> = { YOUTUBE: 'YouTube', TELEGRAM: 'Telegram bot', TELEGRAM_ACCOUNT: 'Telegram account', EXNESS: 'Exness prices', AI: 'AI reader' };
 const NEXT_STEP: Record<string, string> = {
-  YOUTUBE: 'Not built yet', TELEGRAM: 'Optional. Connect it in Signal sources', TELEGRAM_ACCOUNT: 'Sign in under Signal sources', EXNESS: 'Connect your PC in Settings', AI: 'Optional. Messages are read by the built-in rules',
+  YOUTUBE: 'Optional. Set it up under Live stream', TELEGRAM: 'Optional. Connect it in Signal sources', TELEGRAM_ACCOUNT: 'Sign in under Signal sources', EXNESS: 'Connect your PC in Settings', AI: 'Optional. Messages are read by the built-in rules',
 };
 
 async function probe(id: string, label: string, fn: () => Promise<{ state: ComponentState; detail: string }>): Promise<ComponentStatus> {
@@ -44,7 +44,7 @@ export async function checkInfrastructure(db: Db, bus: Bus): Promise<ComponentSt
 export async function listIntegrations(db: Db): Promise<ComponentStatus[]> {
   const { rows } = await db.query<{ id: string; status: string; status_detail: string; silent: boolean }>(
     // The readers report at least every 40 seconds. Without that, "connected" is only a memory.
-    `SELECT id, status, status_detail, status = 'CONNECTED' AND ((id IN ('TELEGRAM','TELEGRAM_ACCOUNT') AND updated_at < now() - interval '90 seconds') OR (id = 'EXNESS' AND updated_at < now() - interval '15 seconds')) AS silent FROM integrations WHERE id <> 'WHATSAPP' ORDER BY array_position(ARRAY['TELEGRAM_ACCOUNT','TELEGRAM','YOUTUBE','AI','EXNESS'], id)`,
+    `SELECT id, status, status_detail, status = 'CONNECTED' AND ((id IN ('TELEGRAM','TELEGRAM_ACCOUNT') AND updated_at < now() - interval '90 seconds') OR (id = 'YOUTUBE' AND updated_at < now() - interval '4 minutes') OR (id = 'EXNESS' AND updated_at < now() - interval '15 seconds')) AS silent FROM integrations WHERE id <> 'WHATSAPP' ORDER BY array_position(ARRAY['TELEGRAM_ACCOUNT','TELEGRAM','YOUTUBE','AI','EXNESS'], id)`,
   );
   const state: Record<string, ComponentState> = { CONNECTED: 'UP', DISCONNECTED: 'DOWN', PAUSED: 'PAUSED' };
   return rows.map((r) => ({

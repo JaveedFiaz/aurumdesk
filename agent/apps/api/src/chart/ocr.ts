@@ -1,18 +1,17 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import type { TextLine } from '@agent/shared';
 import { createWorker, PSM, type Worker } from 'tesseract.js';
 
 /** The language file is installed with the app, so nothing is downloaded and no picture leaves the PC. */
 const LANGUAGE = path.join(path.dirname(createRequire(import.meta.url).resolve('@tesseract.js-data/eng/package.json')), '4.0.0_best_int');
 const TIMEOUT_MS = 60_000;
 
-export interface Line { text: string; confidence: number; left: number; top: number; right: number; bottom: number }
-
 /** Reads text in pictures. One worker thread, started on first use and used one picture at a time. */
 export class TextReader {
   private worker: Promise<Worker> | null = null;
 
-  async read(png: Buffer, what: 'SCATTERED' | 'ONE_LINE', allowed = ''): Promise<Line[]> {
+  async read(png: Buffer, what: 'SCATTERED' | 'ONE_LINE', allowed = ''): Promise<TextLine[]> {
     this.worker ??= createWorker('eng', 1, { langPath: LANGUAGE, cacheMethod: 'none', gzip: true, errorHandler: () => {} });
     let timer: NodeJS.Timeout | undefined;
     try {

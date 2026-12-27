@@ -1,5 +1,6 @@
 /** Finds the coloured long and short boxes, the price scale and the price labels in a chart. No text is read here. */
-export interface Image { data: Buffer; width: number; height: number }
+/** `data`: red, green and blue of each pixel, row by row. */
+export interface Image { data: ArrayLike<number>; width: number; height: number }
 export interface Rect { left: number; top: number; width: number; height: number }
 export interface Box { direction: 'BUY' | 'SELL'; left: number; right: number; target: number; entry: number; stop: number; /** Lines drawn across the profit side. */ lines: number[] }
 export interface Scale { priceAt: (y: number) => number; perPixel: number; ticks: number }

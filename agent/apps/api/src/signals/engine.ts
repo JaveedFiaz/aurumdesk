@@ -7,12 +7,15 @@ import { HttpError } from '../errors.js';
 import { getSettings } from '../settings.js';
 import { TextReader } from '../chart/ocr.js';
 import { pictureType } from '../chart/read.js';
+import { FROM_PICTURE } from '../chart/signal.js';
 import type { AiOptions } from './ai.js';
 import { extract, extractPicture, type Extraction } from './extract.js';
+import { extractSpoken } from './speech.js';
+import { leadingStream, leads } from '../youtube/store.js';
 import { actionsOf } from '../paper/sim.js';
 import { mentionsTrading } from './rules.js';
 import { findSignals, levelsOf, loadPicture, OPEN, type StoredSignal } from './store.js';
-import { dedupeKey, expiryOf, LIMIT_CODES, limitReasons, statusFor, validate } from './validate.js';
+import { dedupeKey, tradeKey, expiryOf, LIMIT_CODES, limitReasons, statusFor, validate } from './validate.js';
 
 const DUPLICATE_HOURS = 6;
 /** Signals for one instrument this close together are compared with each other. */
@@ -51,11 +54,19 @@ export interface Incoming {
   media?: Media;
   /** The picture itself, when it came with the message. Otherwise it is fetched before reading. */
   picture?: Buffer;
+  /** What was said in a live stream, in words the rules can read. `text` keeps the original. */
+  spoken?: string;
+  /** The owner lets the agent act on this without asking, because the words and the picture agree. */
+  trusted?: boolean;
+  /** The picture's reading, when it was read before it was stored. */
+  chart?: ChartReading;
+  /** The market the owner chose for this source, used only when the message names none. */
+  market?: string;
   /** Things the text alone does not show, such as crossed-out words. They always lead to a question. */
   doubts?: string[];
 }
 
-interface SourceEvent { id: string; source: Source; channel_id: string; external_id: string; revision: number; body: string | null; raw: Pick<Incoming, 'replyTo' | 'channel' | 'media' | 'doubts'>; occurred_at: Date }
+interface SourceEvent { id: string; source: Source; channel_id: string; external_id: string; revision: number; body: string | null; raw: Pick<Incoming, 'replyTo' | 'channel' | 'media' | 'doubts' | 'spoken' | 'market' | 'chart' | 'trusted'>; occurred_at: Date }
 interface Context { tx: Queryable; source: SourceEvent; risk: RiskConfig; logs: AuditInput[]; extractor: string; chart?: ChartReading; actorId?: string }
 
 /** Gets a picture from its source. Throws a readable reason when that fails, with `temporary` set when it is worth trying again. */
@@ -89,7 +100,7 @@ export class SignalEngine {
     // Crossing out a signal or replacing its chart is an edit too, although the words stay the same.
     const extra = [m.media?.fileKey, ...(m.doubts ?? [])].filter(Boolean);
     const hash = createHash('sha256').update([text, ...extra].join('\0')).digest('hex');
-    const raw = { ...(m.replyTo && { replyTo: m.replyTo }), ...(m.channel && { channel: clean(m.channel) }), ...(m.media && { media: m.media }), ...(m.doubts?.length && { doubts: m.doubts }) };
+    const raw = { ...(m.replyTo && { replyTo: m.replyTo }), ...(m.channel && { channel: clean(m.channel) }), ...(m.media && { media: m.media }), ...(m.doubts?.length && { doubts: m.doubts }), ...(m.spoken !== undefined && { spoken: clean(m.spoken) }), ...(m.market && { market: m.market }), ...(m.chart && { chart: m.chart }), ...(m.trusted && { trusted: true }) };
     return transaction(this.db, async (tx) => {
       await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`message:${m.source}:${m.channelId}:${m.externalId}`]);
       const { rows } = await tx.query<{ id: string; revision: number; content_hash: string }>(
@@ -100,7 +111,7 @@ export class SignalEngine {
       const inserted = await tx.query<{ id: string }>(
         `INSERT INTO source_events (source, channel_id, external_id, revision, kind, body, content_hash, raw, occurred_at)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-        [m.source, m.channelId, m.externalId, last ? last.revision + 1 : 0, m.media ? KIND[m.media.type] ?? 'OTHER' : 'TEXT', text, hash, raw, m.occurredAt]);
+        [m.source, m.channelId, m.externalId, last ? last.revision + 1 : 0, m.media ? KIND[m.media.type] ?? 'OTHER' : m.spoken !== undefined ? 'TRANSCRIPT' : 'TEXT', text, hash, raw, m.occurredAt]);
       if (m.picture) await savePicture(tx, inserted.rows[0]!.id, m.picture);
       return { id: inserted.rows[0]!.id, isNew: true };
     });
@@ -131,7 +142,8 @@ export class SignalEngine {
       const ai = await this.ai();
       const extraction = await this.read(event, ai);
       if (ai && (extraction.aiError || extraction.extractor.includes(ai.model))) await this.onAiResult(extraction.aiError ?? null);
-      const { doubts } = event.raw;
+      const { doubts, market } = event.raw;
+      if (market) extraction.events = extraction.events.map((e) => (e.instrument || e.event_type !== 'NEW_TRADE' || e.ambiguities.some((a) => a.startsWith('More than one instrument')) ? e : { ...e, instrument: market, ambiguities: [...e.ambiguities, `No market was named, so ${market} is used, which you chose for this stream.`] }));
       if (doubts?.length) extraction.events = extraction.events.map((e) => withDoubts(e, doubts));
       await this.apply(event, extraction);
       this.attempts.delete(event.id);
@@ -152,9 +164,14 @@ export class SignalEngine {
 
   private async read(event: SourceEvent, ai: AiOptions | null): Promise<Extraction> {
     const text = event.body ?? '';
-    if (event.raw.media?.type !== 'photo') return extract(text, ai);
+    const { spoken, trusted } = event.raw;
+    if (event.raw.media?.type !== 'photo') return spoken === undefined ? extract(text, ai) : extractSpoken(spoken);
     const picture = await this.pictureOf(event);
-    return picture ? extractPicture(picture, text, this.reader, ai) : extract(text, ai);
+    if (spoken === undefined) return picture ? extractPicture(picture, text, this.reader, ai, event.raw.chart) : extract(text, ai);
+    if (!picture) return extractSpoken(spoken);
+    const x = await extractPicture(picture, spoken, this.reader, null, event.raw.chart);
+    // Said while entering, so the trade starts now, at the price of the box. The price check still refuses one that ran away.
+    return { ...x, events: x.events.map((e) => (e.event_type !== 'NEW_TRADE' ? e : { ...e, ...(e.entry && !/\b(?:limit|pending)\b/.test(spoken) && { entry: { ...e.entry, type: 'MARKET' as const } }), ambiguities: trusted ? e.ambiguities.filter((a) => a !== FROM_PICTURE && !a.startsWith('Conditions on the chart')) : e.ambiguities })) };
   }
 
   /** The stored picture, fetched and stored first if needed. Null when it cannot be had: the text is then used alone. */
@@ -218,7 +235,9 @@ export class SignalEngine {
     const levels = planned(c, e, levelsFrom(e));
     const reasons = validate(levels, { risk: c.risk, ambiguities: e.ambiguities, confidence: e.extraction_confidence });
     reasons.push(...mediaNote(c));
-    reasons.push(...await this.compare(c, levels));
+    const leader = c.source.source === 'TELEGRAM' ? await leadingStream(c.tx) : null;
+    if (leader) reasons.push({ level: 'REJECT', code: 'stream_leads', message: `${leader} is live, so the stream decides and not Telegram.` });
+    else reasons.push(...await this.compare(c, levels));
     const expires = expiryOf(c.source.occurred_at, levels.entryType, c.risk);
     let status: SignalStatus = statusFor(reasons);
     if (status !== 'REJECTED' && expires.getTime() <= Date.now()) {
@@ -246,13 +265,19 @@ export class SignalEngine {
     const all = (await findSignals(c.tx, `s.instrument = $1 AND s.source_event_id <> $6 AND s.status = ANY($2) AND s.signalled_at BETWEEN $3::timestamptz - make_interval(hours => $4) AND $3::timestamptz + interval '1 hour'
        AND (s.source = 'REPLAY') = ($5 = 'REPLAY')
        ORDER BY s.signalled_at DESC`, [levels.instrument, [...OPEN, 'REJECTED', 'CANCELLED', 'CLOSED'], at, DUPLICATE_HOURS, c.source.source, c.source.id])).filter((s) => s.id !== exceptId);
-    const recent = all.filter((s) => OPEN.includes(s.status));
-    const twin = recent.find((s) => dedupeKey(s) === dedupeKey(levels));
+    let recent = all.filter((s) => OPEN.includes(s.status));
+    // Going live on a plan that was posted before is one trade. The stream decides, so the waiting plan makes way for it.
+    const replaced = c.source.source === 'YOUTUBE' ? recent.filter((s) => s.source === 'TELEGRAM' && s.status !== 'EXECUTED' && s.direction === levels.direction) : [];
+    if (replaced.length && await leads(c.tx, c.source.channel_id)) {
+      for (const s of replaced) await this.change(c, s, levelsOf(s), 'CANCELLED', [...s.reasons, { level: 'NOTE', code: 'stream_entered', message: `${c.source.raw.channel ?? 'The stream'} entered this trade live, so the live entry replaces this plan.` }], 'STATUS_CHANGE');
+      recent = recent.filter((s) => !replaced.includes(s));
+    }
+    const twin = recent.find((s) => tradeKey(s) === tradeKey(levels));
     if (twin) return [{ level: 'REJECT', code: 'duplicate', message: `The same trade was already received from ${twin.source.toLowerCase()} at ${twin.signalledAt.slice(11, 16)} UTC.` }];
 
     const reasons: Reason[] = [];
     // A late copy must not bring back a trade that you or the presenter already ended.
-    const ended = all.find((s) => !OPEN.includes(s.status) && dedupeKey(s) === dedupeKey(levels));
+    const ended = all.find((s) => !OPEN.includes(s.status) && tradeKey(s) === tradeKey(levels));
     if (ended?.reasons.some((r) => r.code === 'rejected_by_user')) return [{ level: 'REJECT', code: 'duplicate', message: 'You already rejected this same trade.' }];
     if (ended && ended.status !== 'REJECTED') reasons.push(confirm('already_ended', `The same trade was already ${ended.status.toLowerCase()}.`));
     for (const s of recent.filter((r) => Math.abs(at.getTime() - Date.parse(r.signalledAt)) <= RELATED_MINUTES * 60_000)) {
@@ -569,10 +594,15 @@ const levelsFrom = (e: ExtractedEvent): SignalLevels => ({
   instrument: e.instrument, direction: e.direction, entryType: e.entry?.type ?? null, entryMin: e.entry?.min ?? null,
   entryMax: e.entry?.max ?? null, stopLoss: e.stop_loss, takeProfit: e.take_profit,
 });
-const needsRetest = (c: Context, e: ExtractedEvent) => RETEST.test([c.source.body ?? '', ...e.ambiguities].join('\n'));
+/** Who says that they enter now no longer waits for what is written on their chart. */
+const asksRetest = (c: Context, e: ExtractedEvent) => RETEST.test(c.source.raw.spoken ?? [c.source.body ?? '', ...e.ambiguities].join('\n'));
+const NOW = /\b(?:now|instant(?:ly)?|immediately|cmp)\b/i;
+/** The owner's rule: what comes from Telegram is a plan, unless it says "now". Its area has to be reached and retested. */
+const isPlan = (c: Context) => c.risk.telegramRetest && c.source.source === 'TELEGRAM';
+const needsRetest = (c: Context, e: ExtractedEvent) => asksRetest(c, e) || (isPlan(c) && !NOW.test(c.source.body ?? ''));
 /** "Buy above 4328, cc needed" waits at its level. It is not an order to enter now, whatever the level's distance. */
 const planned = (c: Context, e: ExtractedEvent, l: SignalLevels): SignalLevels =>
-  l.entryType === 'MARKET' && l.entryMin !== null && needsRetest(c, e) && !/\b(?:now|instant(?:ly)?|immediately|cmp)\b/i.test(c.source.body ?? '') ? { ...l, entryType: 'STOP' } : l;
+  l.entryType === 'MARKET' && l.entryMin !== null && !NOW.test(c.source.body ?? '') && (asksRetest(c, e) || isPlan(c)) ? { ...l, entryType: asksRetest(c, e) ? 'STOP' : 'LIMIT' } : l;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 /** Equal for two readings that say the same thing. Field order is fixed because the database does not keep it. */
 const eventKey = (e: ExtractedEvent) => JSON.stringify([e.event_type, dedupeKey(levelsFrom(e)), e.stop_to_breakeven, e.target_reached, e.close_percent, e.ambiguities]);

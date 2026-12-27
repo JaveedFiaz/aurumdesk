@@ -10,6 +10,7 @@ import { HEARTBEAT_KEY } from './status.js';
 import { AccountReader } from './telegram/account-reader.js';
 import { telegramPictures } from './telegram/pictures.js';
 import { TelegramReader } from './telegram/reader.js';
+import { LiveWatch } from './youtube/live.js';
 
 const config = loadConfig();
 const db = createDb(config.DATABASE_URL);
@@ -42,6 +43,8 @@ for (const w of [worker, signalWorker]) w.on('failed', (job, e) => {
 const reading = { db, bus, config, engine, onStored: () => { engine.drain().catch(report('signal engine')); } };
 const telegram = new TelegramReader(reading);
 const account: AccountReader = new AccountReader(reading);
+const youtube = new LiveWatch(db, bus, config);
+youtube.start();
 telegram.start();
 account.start();
 
@@ -51,7 +54,7 @@ await audit(db, bus, { category: 'SYSTEM', event: 'SERVICE_STARTED', message: 'B
 console.log('Background worker started');
 
 onShutdown(async () => {
-  await Promise.all([telegram.stop(), account.stop()]);
+  await Promise.all([telegram.stop(), account.stop(), youtube.stop()]);
   await signalWorker.close();
   await engine.close();
   await signalQueue.close();

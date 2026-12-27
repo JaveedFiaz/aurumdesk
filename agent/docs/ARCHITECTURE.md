@@ -22,9 +22,9 @@ Browser <--HTTP + WebSocket--> API --> PostgreSQL (source of truth)
 | `apps/api/migrations` | Database schema. Applied files are never edited; add a new one |
 | `apps/api/src/signals` | Signal engine: `rules.ts` and `ai.ts` read, `validate.ts` checks, `engine.ts` matches, stores and decides |
 | `apps/api/src/telegram` | Telegram: `api.ts` calls the Bot API, `reader.ts` runs in the worker and stores messages. `account.ts` is the owner's own account, with reading functions only, and `account-reader.ts` asks for the one chosen chat |
-| `apps/api/src/chart` | Chart pictures: `geometry.ts` finds boxes and the price scale, `ocr.ts` reads text, `read.ts` combines them, `signal.ts` turns them into events |
+| `apps/api/src/chart` | Chart pictures: `ocr.ts` reads text, `read.ts` reads a picture on the server, `signal.ts` turns it into events. The steps are in `packages/shared` (`chart-geometry.ts`, `chart-reader.ts`), so the browser uses the same ones |
+| `apps/api/src/youtube` | Live streams: `live.ts` asks YouTube's official API who is live, `watch.ts` decides when speech or chart text is an entry. The Live stream page reads a tab the owner shares. See [YOUTUBE.md](YOUTUBE.md) |
 | `apps/web` | Next.js dashboard, exported as static files and served by the API. Colours, buttons and panels are defined once in `app/globals.css` and `components/ui.tsx` |
-| `services/media` | Python speech and chart analysis, added in Phase 4 |
 | `scripts`, `e2e` | Windows scripts, browser test |
 
 ## Decisions

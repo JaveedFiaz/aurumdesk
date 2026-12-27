@@ -1,5 +1,6 @@
 'use client';
 import type { SourceCheck, TelegramChat, TelegramSource } from '@agent/shared';
+import Link from 'next/link';
 import { useState } from 'react';
 import { TelegramAccountPanel } from '../../components/telegram-account';
 import { useAgent, useLive } from '../../components/session';
@@ -17,7 +18,7 @@ export default function SourcesPage() {
       <section className="panel">
         <h2 className="sr-only">Other sources</h2>
         <ul className="divide-y divide-line">
-          <li className="flex justify-between px-5 py-4"><span className="text-base font-semibold">YouTube</span><span className="text-dim">Not built yet</span></li>
+          <li className="flex items-center justify-between gap-3 px-5 py-4"><span className="text-base font-semibold">YouTube</span><Link className="btn" href="/live/">Open Live stream</Link></li>
         </ul>
       </section>
       </div>

@@ -10,12 +10,21 @@ export function candleLength(timeframe: string | null): CandleLength {
   return name in CANDLE_MS ? (name as CandleLength) : '15m';
 }
 
-/** Whether a finished candle closed beyond the entry since the signal. `candles` end with the one still running. */
+/**
+ * Whether a finished candle closed beyond the entry since the signal. `candles` end with the one still running.
+ * An entry the price must come back to (a limit) has to be reached first: a candle that never came near it says nothing.
+ */
 export function closedBeyond(candles: Candle[], s: SignalLevels, since: number, length: CandleLength): boolean {
   const level = retestLevel(s);
   if (level === null) return false;
   // The candle that finished just before the signal counts too: the channel may have waited for it.
-  return candles.slice(0, -1).some((c) => c[0] + 2 * CANDLE_MS[length] > since && (s.direction === 'BUY' ? c[4] > level : c[4] < level));
+  const buy = s.direction === 'BUY';
+  let reached = s.entryType !== 'LIMIT';
+  for (const c of candles.slice(0, -1).filter((x) => x[0] + 2 * CANDLE_MS[length] > since)) {
+    reached ||= c[0] + CANDLE_MS[length] > since && (buy ? c[3] <= level : c[2] >= level);
+    if (reached && (buy ? c[4] > level : c[4] < level)) return true;
+  }
+  return false;
 }
 /** The far end of the entry range. The trade then waits there as a limit order. */
 export const retestLevel = (s: SignalLevels) => entryPrice({ ...s, entryType: 'LIMIT' });

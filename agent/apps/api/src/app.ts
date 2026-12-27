@@ -18,6 +18,7 @@ import { authRoutes } from './routes/auth.js';
 import { BACKUP_PATH, careRoutes } from './routes/care.js';
 import { realtimeRoutes } from './routes/realtime.js';
 import { signalRoutes } from './routes/signals.js';
+import { streamRoutes } from './routes/stream.js';
 import { sourceRoutes } from './routes/sources.js';
 import { telegramAccountRoutes } from './routes/telegram-account.js';
 import { systemRoutes } from './routes/system.js';
@@ -64,12 +65,14 @@ export async function buildApp({ config, db, bus, logger = false, wake = () => {
       useDefaults: false,
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", ...(config.WEB_DIR ? inlineScriptHashes(config.WEB_DIR) : [])],
+        // The text reader for shared streams is WebAssembly. This allows that and no other code from text.
+        scriptSrc: ["'self'", "'wasm-unsafe-eval'", ...(config.WEB_DIR ? inlineScriptHashes(config.WEB_DIR) : [])],
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:'],
         // Written out for the live connection, because older iPhones do not count it as 'self'.
         connectSrc: ["'self'", ...[phone, hosted].filter(Boolean).map((h) => `wss://${h}`)],
         // The price chart. It runs in its own frame and cannot reach this page.
+        workerSrc: ["'self'"],
         frameSrc: ['https://www.tradingview-widget.com'],
         objectSrc: ["'none'"],
         baseUri: ["'none'"],
@@ -122,10 +125,13 @@ export async function buildApp({ config, db, bus, logger = false, wake = () => {
   tradingRoutes(app, { config, db, bus, paper, demo, exness, replays, settings });
   signalRoutes(app, { config, db, bus, engine, wake, aiBaseUrl });
   sourceRoutes(app, { config, db, bus });
+  streamRoutes(app, { config, db, bus, engine, wake });
   telegramAccountRoutes(app, { config, db, bus, openAccount });
   realtimeRoutes(app, bus, auth);
 
-  if (config.WEB_DIR) await app.register(fastifyStatic, { root: config.WEB_DIR });
+  if (config.WEB_DIR) await app.register(fastifyStatic, { root: config.WEB_DIR, cacheControl: false,
+    // These names change with their content, so a browser never has to ask for them again. Pages are always checked.
+    setHeaders: (res, path) => { res.header('cache-control', path.includes('/_next/static/') ? 'public, max-age=31536000, immutable' : path.includes('/ocr/') ? 'public, max-age=604800' : 'no-cache'); } });
   app.setNotFoundHandler((req, reply) => {
     if (config.WEB_DIR && !req.url.startsWith('/api/') && req.method === 'GET') return reply.code(404).sendFile('404.html');
     return reply.code(404).send({ error: 'Not found' });

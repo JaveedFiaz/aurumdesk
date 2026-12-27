@@ -6,7 +6,7 @@ import { RiskSummary } from '../../components/risk-summary';
 import { useAgent } from '../../components/session';
 import { api, ApiError, errorText, time } from '../../lib/api';
 
-type NumberKey = Exclude<keyof RiskConfig, 'blockedInstruments' | 'stopDistances' | 'breakevenDistances'>;
+type NumberKey = Exclude<keyof RiskConfig, 'telegramRetest' | 'blockedInstruments' | 'stopDistances' | 'breakevenDistances'>;
 const FIELDS: { key: NumberKey; label: string; unit: string; help: string; max: number; step: number; min?: number }[] = [
   { key: 'riskPerTradePct', label: 'Risk per trade', unit: '% of equity', help: 'The most one trade can lose at its stop.', max: 2, step: 0.01 },
   { key: 'maxDailyLossPct', label: 'Daily loss limit', unit: '% of equity', help: 'New trading locks at this loss, until you unlock it the next day.', max: 10, step: 0.01 },
@@ -36,6 +36,7 @@ export default function RiskPage() {
       ...Object.fromEntries(FIELDS.map(({ key }) => [key, Number(f.get(key))])),
       stopDistances: Object.fromEntries(f.getAll('stopMarket').map((m, i) => [String(m).trim().toUpperCase(), Number(f.getAll('stopDistance')[i])] as const).filter(([m]) => m)),
       breakevenDistances: Object.fromEntries(f.getAll('stopMarket').map((m, i) => [String(m).trim().toUpperCase(), Number(f.getAll('breakeven')[i])] as const).filter(([m, v]) => m && v)),
+      telegramRetest: f.get('telegramRetest') === 'on',
       blockedInstruments: String(f.get('blockedInstruments')).split(/[\s,]+/).filter(Boolean),
     };
     setBusy(true);
@@ -60,6 +61,8 @@ export default function RiskPage() {
       {/* Remounts when limits change elsewhere, so the form never shows old values. */}
       <form key={JSON.stringify(risk)} onSubmit={submit} className="panel">
         <div className="divide-y divide-line/60">
+          <label className="flex items-start gap-3 px-5 py-4"><input type="checkbox" name="telegramRetest" defaultChecked={risk.telegramRetest} disabled={readOnly} className="mt-1 size-5 shrink-0 accent-sky" />
+            <span><span className="font-medium">Telegram plans wait for the retest</span><span className="block text-dim">The price has to reach the area, a candle has to close back out of it, and the price has to return. Then the trade starts. A message that says “now” starts at once.</span></span></label>
           <StopDistances risk={risk} readOnly={readOnly} issue={issues.stopDistances ?? issues.breakevenDistances} />
           {FIELDS.map((x) => (
             <Row key={x.key} id={x.key} label={x.label} help={x.help} issue={issues[x.key]}>

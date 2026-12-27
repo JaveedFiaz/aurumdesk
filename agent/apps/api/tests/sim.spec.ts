@@ -207,6 +207,12 @@ describe('replay', () => {
     expect(texts(r)).toEqual(['A 5m candle closed above 4330', 'Waiting order at 4330, stop 4321', 'Bought 0.02 lots at 4330, stop 4321', 'Stop moved to 4330, your breakeven rule', 'Closed 0.02 lots at 4345, target: 30.00 USD'].filter((x) => texts(r).includes(x) || !x.startsWith('Stop moved')));
     expect(r).toMatchObject({ outcome: 'TRADED', net: 30 });
   });
+  it('lets a plan wait until its area was reached, not only for a close above it', () => {
+    const plan: ReplayInput = { ...base, retest: '5m', levels: { ...base.levels, entryType: 'LIMIT', entryMin: 4310, entryMax: 4310, stopLoss: 4305, takeProfit: [4330] } };
+    const five = (at: number, low: number, close: number) => Array.from({ length: 5 }, (_, i): Bar => [T + (at + i) * M, 4314, 4316, low, close, 0.2]);
+    expect(texts(replay(plan, [...five(0, 4312, 4314), ...five(5, 4312, 4314)]))).toEqual(['No entry until the prices end']);
+    expect(texts(replay(plan, [...five(0, 4312, 4314), ...five(5, 4308, 4309), ...five(10, 4308, 4313), ...five(15, 4309, 4312)])).slice(0, 3)).toEqual(['A 5m candle closed above 4310', 'Waiting order at 4310, stop 4301', 'Bought 0.02 lots at 4310, stop 4301']);
+  });
   it('says that a trade was still open at the end', () => {
     expect(replay(base, bars([4319.8, 4321, 4319, 4322]))).toMatchObject({ outcome: 'TRADED', open: true, net: 4 });
     expect(replay(base, [])).toEqual({ outcome: 'NOT_FILLED', steps: [], volume: null, net: null, open: false });

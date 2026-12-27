@@ -32,6 +32,8 @@ const schema = z.object({
   MARKET_DATA_URL: address('https://data-api.binance.vision'),
   /** Only changed for tests or a self-hosted Bot API server. It receives the bot token. */
   TELEGRAM_API_URL: address('https://api.telegram.org'),
+  /** Only changed for tests. It receives the YouTube key. */
+  YOUTUBE_API_URL: address('https://www.googleapis.com/youtube/v3'),
   WEB_DIR: z.string().optional(),
 });
 

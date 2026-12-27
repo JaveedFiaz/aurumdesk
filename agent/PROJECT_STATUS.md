@@ -7,13 +7,36 @@ Updated 2026-12-27. Current state: **Paper trading and orders on the Exness demo
 | 1. Foundation | Done |
 | 2. Signal engine | Done, except that no real channel messages or AI key were available to test with |
 | 3. Telegram | Built, with your own account or a bot. Tested against a stand-in. Not yet tested with real messages |
-| 4. YouTube audio and chart analysis | Chart pictures built. Livestream audio and video not started |
+| 4. YouTube audio and chart analysis | Built: chart pictures, and live streams the owner shares from Chrome. Tested with a stand-in for YouTube and for speech, not yet with a real stream |
 | 5. WhatsApp forwarding | Dropped by the owner. Signals come from Telegram |
 | 6. Risk engine | Done. Runs before every paper trade |
 | 7. Paper trading | Built. Tested with a stand-in for MetaTrader 5, not yet with real Exness prices |
 | 8. Exness demo | Built. Tested with a stand-in, not yet with a real demo account |
 | 9. Final dashboard | Every page works with paper and demo trades |
 | 10. Reliability and deployment | Docker, Windows scripts, restart recovery, online hosting, encrypted backups, phone alerts |
+
+## Phase 4, second part: live streams
+
+How it works: [docs/YOUTUBE.md](docs/YOUTUBE.md).
+
+| Requirement | State |
+|---|---|
+| Watches up to three channels and reports when one goes live, with YouTube's official API | Done |
+| Reads the chart of a stream the owner shares, in the browser | Done |
+| Understands trading speech in Urdu, Hindi and English | Done for text. The sound becomes text in Chrome |
+| A box alone is never a trade; the speaker's entry or "trade active" on the chart is | Done |
+| While Bullish Bull Master is live, the stream decides and not Telegram | Done |
+| A Telegram plan waits for the area, a candle close and the retest | Done, can be switched off |
+| Asks before every stream trade, unless the owner switches that off for a channel | Done |
+
+| Check | Result |
+|---|---|
+| API, engine, rules, database and stream tests | 477 passed |
+| Browser tests: paper and demo trade; a stream shared from a real tab becomes a signal | 2 passed |
+
+**Not tested:** a real YouTube key, a real stream, and Chrome's speech recognition with real speech. The browser test shares a real tab with a drawn chart, and the words come from a stand-in.
+
+**Not built on purpose:** downloading streams on the server. YouTube's terms do not allow it.
 
 ## Phase 8: orders on the Exness demo account
 

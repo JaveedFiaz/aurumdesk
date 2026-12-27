@@ -35,7 +35,7 @@ export function replay(i: ReplayInput, bars: Bar[]): ReplayResult {
   const waitsForEver = s.entryType === 'LIMIT' || s.entryType === 'STOP', expires = i.from + (waitsForEver ? risk.pendingSignalHours * 3_600_000 : risk.marketSignalMinutes * 60_000);
   const updates = [...i.updates].sort((a, b) => a.t - b.t);
   let order: { direction: 'BUY' | 'SELL'; type: 'LIMIT' | 'STOP'; price: number; stop: number; volume: number } | null = null;
-  let trade: Trade | null = null, volume: number | null = null, net = 0, night = 0, armed = !i.retest, close: { at: number; price: number } | null = null, blocked = '';
+  let trade: Trade | null = null, volume: number | null = null, net = 0, night = 0, armed = !i.retest, reached = s.entryType !== 'LIMIT', close: { at: number; price: number } | null = null, blocked = '';
   const done = (outcome: ReplayResult['outcome'], open = false): ReplayResult => ({ outcome, steps, volume, net: outcome === 'TRADED' ? money(net) : null, open });
 
   const enter = (t: number, price: number, stop: number, size: number) => {
@@ -60,7 +60,8 @@ export function replay(i: ReplayInput, bars: Bar[]): ReplayResult {
     const at = (bid: number, smooth = true): Tick => ({ t, bid, ask: tidy(bid + spread), smooth }), start = at(o, false);
     if (i.retest && !armed) {
       const bucket = Math.floor(t / CANDLE_MS[i.retest]) * CANDLE_MS[i.retest], level = retestLevel(s);
-      if (close && close.at !== bucket && level !== null && (buy ? close.price > level : close.price < level)) { armed = true; say(t, `A ${i.retest} candle closed ${buy ? 'above' : 'below'} ${level}`); }
+      if (reached && close && close.at !== bucket && level !== null && (buy ? close.price > level : close.price < level)) { armed = true; say(t, `A ${i.retest} candle closed ${buy ? 'above' : 'below'} ${level}`); }
+      if (level !== null) reached ||= buy ? l <= level : h >= level;
       close = { at: bucket, price: c };
     }
     while (updates[0] && updates[0].t <= t) {

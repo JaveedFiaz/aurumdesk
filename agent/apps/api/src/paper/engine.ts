@@ -1,3 +1,4 @@
+import { leadingStream } from '../youtube/store.js';
 import { tidy, type Candle, type PaperCosts, type Signal } from '@agent/shared';
 import { audit, writeAudit, type AuditInput } from '../audit.js';
 import type { Bus } from '../bus.js';
@@ -248,13 +249,14 @@ export class PaperEngine {
     if (mode !== 'DEMO_AUTO' || !c.newTradingEnabled || c.emergencyStop || c.dailyLockUntil) return;
     const list = await findSignals(this.db, `s.status IN ('PENDING','APPROVED') AND s.source <> 'REPLAY' AND s.expires_at > now()
       AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.signal_id = s.id AND o.environment = 'PAPER' AND o.status NOT IN ('REJECTED','CANCELLED')) ORDER BY s.signalled_at, s.id`, []);
+    const leader = list.some((s) => s.source === 'TELEGRAM') ? await leadingStream(this.db) : null;
     for (const id of this.tried.keys()) if (!list.some((s) => s.id === id)) this.tried.delete(id);
     for (const s of list) {
       const last = this.tried.get(s.id);
       if (last && last.version === s.version && now.getTime() - last.at < CHECK_EVERY_MS) continue;
       let said: string;
       try {
-        said = await this.tryOne(s, now, f);
+        said = leader && s.source === 'TELEGRAM' ? `${leader} is live, so the stream decides and not Telegram.` : await this.tryOne(s, now, f);
       } catch (e) {
         // One signal that fails must not stop the others, nor the care for open trades.
         console.error('[paper]', e);
@@ -275,7 +277,7 @@ export class PaperEngine {
     if (retest) {
       const length = candleLength(s.timeframe), candles = this.candles(i.symbol, length);
       if (!candles) return '';
-      if (!closedBeyond(candles, s, Date.parse(s.signalledAt), length)) return `No ${length} candle has closed ${s.direction === 'BUY' ? 'above' : 'below'} the entry yet.`;
+      if (!closedBeyond(candles, s, Date.parse(s.signalledAt), length)) return s.entryType === 'LIMIT' ? `The price has to reach the area, then a ${length} candle has to close ${s.direction === 'BUY' ? 'above' : 'below'} it.` : `No ${length} candle has closed ${s.direction === 'BUY' ? 'above' : 'below'} the entry yet.`;
     }
     const logs: AuditInput[] = [];
     const out = await transaction(this.db, async (tx) => {

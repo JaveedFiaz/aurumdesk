@@ -177,7 +177,53 @@ describe('opening trades', () => {
   });
 });
 
+describe('a plan from Telegram', () => {
+  const M = 60_000, bucket = Math.floor(Date.now() / (15 * M)) * 15 * M, PLAN = 'Gold buy limit 4310 SL 4305 TP 4330';
+  const candles = async (...all: [low: number, close: number][]) => {
+    link.candles['XAUUSDm 15m'] = [...all, [4320, 4320] as const].map(([low, close], i) => [bucket + (i - all.length) * 15 * M, 4320, 4322, low, close, 1]);
+    await retry(); await retry();
+  };
+  // The messages are some candles old, because a candle only counts from the message on.
+  const post = async (text: string) => { const id = await send(text); await ctx.db.query("UPDATE signals SET signalled_at = signalled_at - interval '45 minutes'"); return id; };
+
+  it('waits for the area, then a close out of it, then the return', async () => {
+    await post(PLAN);
+    expect(await signal()).toMatchObject({ retest: true, entryType: 'LIMIT' });
+    await candles([4318, 4320], [4316, 4319]);
+    expect(await orders()).toEqual([]); // never near the area
+    expect((await logs('PAPER_WAITS')).at(-1)).toContain('The price has to reach the area');
+    await candles([4318, 4320], [4308, 4309]);
+    expect(await orders()).toEqual([]); // in the area, and still below it
+    await candles([4308, 4309], [4308, 4313]);
+    expect(await orders()).toMatchObject([{ type: 'LIMIT', price: 4310, stopLoss: 4301 }]);
+    await link.move('XAUUSDm', 4309.5, 4309.7);
+    expect(await open()).toMatchObject([{ entryPrice: 4310 }]);
+  });
+  it('without an order type is a plan too, unless it says "now"', async () => {
+    await send('Gold buy 4320 SL 4315 TP 4340');
+    expect(await signal()).toMatchObject({ retest: true, entryType: 'LIMIT' });
+    await send('Gold sell now 4320 SL 4325 TP 4300');
+    expect(await signal()).toMatchObject({ retest: false, entryType: 'MARKET' });
+  });
+  it('waits while the master is live, and makes way when the master enters it there', async () => {
+    const MASTER = `UC${'b'.repeat(22)}`;
+    await post(PLAN);
+    const youtube = (live: object) => ctx.db.query("UPDATE integrations SET config = $1 WHERE id = 'YOUTUBE'", [{ channels: [{ id: MASTER, title: 'Master', leads: true, uploads: 'x', market: null, auto: false }], live, checkedAt: new Date() }]);
+    await youtube({ [MASTER]: { videoId: 'x', title: 'x', since: new Date() } });
+    await candles([4308, 4309], [4308, 4313]);
+    expect(await orders()).toEqual([]);
+    expect((await logs('PAPER_WAITS')).at(-1)).toContain('Master is live, so the stream decides and not Telegram.');
+    await engine.ingest({ source: 'YOUTUBE', channelId: MASTER, channel: 'Master', externalId: 'live', text: 'x', spoken: 'gold buy now 4310 stop loss 4305 target 4330', occurredAt: new Date() });
+    await engine.drain();
+    const all = await listSignals(ctx.db, { limit: 5 });
+    expect(all.map((s) => [s.source, s.status]).sort()).toEqual([['TELEGRAM', 'CANCELLED'], ['YOUTUBE', 'PENDING']]);
+    await youtube({});
+  });
+});
+
 describe('waiting orders', () => {
+  // Without the owner's retest rule, which has its own tests above.
+  beforeEach(() => ctx.db.query('UPDATE settings SET risk = $1', [{ ...DEFAULT_RISK, telegramRetest: false }]));
   const LIMIT = 'Gold buy limit 4310 SL 4305 TP 4330';
   it('fills when the price comes, not before', async () => {
     await send(LIMIT);

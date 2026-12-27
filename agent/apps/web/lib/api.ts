@@ -4,13 +4,13 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown): Promise<T> {
+export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, seconds = 15): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
       method,
       ...(body === undefined ? {} : body instanceof Blob ? { headers: { 'content-type': body.type }, body } : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(seconds * 1000),
     });
   } catch {
     throw new ApiError(0, 'The agent is not responding. It may still be starting, or your internet is off.');

@@ -1,6 +1,6 @@
 'use client';
 import type { SystemSettings } from '@agent/shared';
-import { Bell, BriefcaseBusiness, CircleCheckBig, History, LayoutDashboard, LogOut, Menu, OctagonX, RadioTower, ScrollText, Settings, ShieldCheck, X, Zap, type LucideIcon } from 'lucide-react';
+import { Bell, BriefcaseBusiness, CircleCheckBig, History, LayoutDashboard, LogOut, Menu, MonitorPlay, OctagonX, RadioTower, ScrollText, Settings, ShieldCheck, X, Zap, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -11,6 +11,7 @@ import { Dot, STATE, type Tone } from './ui';
 const PAGES: { href: string; label: string; icon: LucideIcon }[] = [
   { href: '/', label: 'Overview', icon: LayoutDashboard },
   { href: '/signals/', label: 'Live signals', icon: Zap },
+  { href: '/live/', label: 'Live stream', icon: MonitorPlay },
   { href: '/approvals/', label: 'Approvals', icon: CircleCheckBig },
   { href: '/positions/', label: 'Positions', icon: BriefcaseBusiness },
   { href: '/history/', label: 'Trade history', icon: History },

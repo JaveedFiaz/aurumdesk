@@ -69,5 +69,7 @@ export function statusFor(reasons: Reason[]): Extract<SignalStatus, 'PENDING' | 
 }
 
 /** Two signals with the same key ask for exactly the same trade. */
+/** Equal for the same trade, even when one message says "limit" and the other "now". */
+export const tradeKey = (s: SignalLevels) => dedupeKey({ ...s, entryType: null });
 export const dedupeKey = (s: SignalLevels) =>
   [s.instrument, s.direction, s.entryType, s.entryMin, s.entryMax, s.stopLoss, [...s.takeProfit].sort((a, b) => a - b).join('/')].join('|');

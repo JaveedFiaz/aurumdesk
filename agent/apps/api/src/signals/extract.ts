@@ -36,11 +36,11 @@ export async function extract(text: string, ai: AiOptions | null): Promise<Extra
  * Reads the caption and the picture. The chart is measured on this computer first. The AI
  * is asked only when that left something open, and can never overrule what was measured.
  */
-export async function extractPicture(picture: { bytes: Buffer; type: PictureType }, caption: string, reader: TextReader, ai: AiOptions | null): Promise<Extraction> {
+export async function extractPicture(picture: { bytes: Buffer; type: PictureType }, caption: string, reader: TextReader, ai: AiOptions | null, known?: ChartReading): Promise<Extraction> {
   const words = await extract(caption, ai);
   let chart: ChartReading;
   try {
-    chart = await readChart(picture.bytes, reader);
+    chart = known ?? await readChart(picture.bytes, reader);
   } catch (e) {
     console.error('[chart]', e);
     chart = { instrument: null, timeframe: null, price: null, text: [], plans: [], problem: 'The picture could not be processed.' };

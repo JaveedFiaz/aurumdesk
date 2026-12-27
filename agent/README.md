@@ -6,6 +6,7 @@ A trading agent that reads signals from Telegram, checks them against fixed risk
 - [Exness prices, paper trading and demo orders](docs/EXNESS.md)
 - [Backups and phone alerts](docs/CARE.md)
 - [Telegram](docs/TELEGRAM.md)
+- [Live streams](docs/YOUTUBE.md): Bullish Bull Master and Trade with Pat
 - [One link for every device](docs/ONLINE.md), or [private phone access to your PC](docs/PHONE.md)
 - [What is finished, tested and missing](PROJECT_STATUS.md)
 
