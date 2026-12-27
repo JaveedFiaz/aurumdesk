@@ -208,7 +208,7 @@ export function LiveChart({ market: m, plan, interval, onInterval, source, signa
         {m ? <Canvas draw={draw} label={`${m.name} candles, ${interval}. Price ${priceText(last(m))}.`} className="absolute inset-0 size-full" /> : !error && <p className="empty">Loading prices…</p>}
         {m && away && <button className="btn btn-primary absolute right-24 bottom-10 min-h-9! px-3.5!" onClick={() => { goHome(cam.current); setAway(false); }}><SkipForward aria-hidden className="size-4" />Now</button>}
       </div>
-      <p className="border-t border-line px-4 py-2 text-xs text-dim">Swipe to move, pinch to zoom, double tap to go back, hold for exact prices. {source === 'EXNESS' ? 'Live from your Exness demo account.' : `Public Binance prices until your Exness prices are connected. ${m && !m.exact ? 'PAXG is a token backed by gold, so its prices and areas differ a little from Exness gold.' : 'Exness prices can differ slightly.'}`}</p>
+      <p className="border-t border-line px-4 py-2 text-xs text-dim">Swipe to move, pinch to zoom, double tap to go back, hold for exact prices. {source === 'EXNESS' ? 'Live from your Exness demo account.' : m?.shift !== undefined ? 'Estimated Exness prices: a public price, corrected by the difference you measured. Older candles can be off by a few dollars.' : `Public Binance prices until your Exness prices are connected. ${m && !m.exact ? 'PAXG is a token backed by gold, so its prices and areas differ a little from Exness gold.' : 'Exness prices can differ slightly.'}`}</p>
     </section>
   );
 }

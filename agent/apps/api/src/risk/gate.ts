@@ -3,8 +3,8 @@ import { entryPrice, sizePosition, stopPlan, targetDistance, tidy, type Contract
 /** Prices older than this are not used. */
 const MAX_QUOTE_AGE_MS = 10_000;
 
-/** Always from Exness, for paper trades too. The dashboard's public prices must never arrive here. */
-export interface Quote { source: 'EXNESS'; bid: number; ask: number; at: Date; open: boolean }
+/** From Exness, or for paper trades only an estimate of it (estimate.ts). The dashboard's public prices must never arrive here. */
+export interface Quote { source: 'EXNESS' | 'ESTIMATE'; bid: number; ask: number; at: Date; open: boolean }
 export interface Account { equity: number; freeMargin: number; currency: string; /** The broker's leverage, for example 200. */ leverage: number }
 export interface Costs { /** Opening and closing one lot, in the account's currency. */ commissionPerLot: number; /** How much further than the stop a trade may close, as a price distance. */ slippage: number }
 export type Contract = ContractSpec & { tradable: boolean; /** Closest a stop may be, in ticks. */ minStopTicks: number };
@@ -25,6 +25,8 @@ export interface GateInput {
   /** This signal already led to an order. */
   used: boolean;
   now: Date;
+  /** Simulated money: an estimated Exness price is good enough. */
+  paper?: boolean;
 }
 
 /** ask: a person must agree. Approving the signal does that, but only for questions that were shown at the time. */
@@ -72,7 +74,7 @@ export function checkTrade(i: GateInput): Decision {
     'The signal is incomplete.', 'Entry, stop and target are present.')) return end();
 
   // The market.
-  check('source', (q.source as string) !== 'EXNESS', 'The price is not from Exness.', 'The price is from Exness.');
+  check('source', q.source !== 'EXNESS' && !(i.paper && q.source === 'ESTIMATE'), 'The price is not from Exness.', q.source === 'ESTIMATE' ? 'The price is an estimate of the Exness price. Enough for a paper trade.' : 'The price is from Exness.');
   check('market', !k.tradable || !q.open, 'The market is closed or not tradable.', 'The market is open.');
   const age = i.now.getTime() - q.at.getTime();
   check('quote', !(Math.abs(age) <= MAX_QUOTE_AGE_MS), 'The price is too old.', 'The price is current.');

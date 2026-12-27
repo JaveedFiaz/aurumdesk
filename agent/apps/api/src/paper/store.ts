@@ -43,7 +43,7 @@ export async function paperFigures(q: Queryable): Promise<Figures> {
 
 export async function listPositions(q: Queryable, state: 'open' | 'closed', environment: 'PAPER' | 'DEMO' = 'PAPER'): Promise<Position[]> {
   const { rows } = await q.query<Position>(
-    `SELECT p.id, p.environment, i.symbol, coalesce(i.name, i.symbol) AS name, p.direction, p.volume_opened::float8 AS "volumeOpened", p.volume_open::float8 AS "volumeOpen",
+    `SELECT p.id, p.environment, i.symbol, coalesce(i.name, i.symbol) AS name, i.broker = 'ESTIMATE' AS estimated, p.direction, p.volume_opened::float8 AS "volumeOpened", p.volume_open::float8 AS "volumeOpen",
             p.entry_price::float8 AS "entryPrice", p.stop_loss::float8 AS "stopLoss",
             CASE WHEN p.closed_at IS NULL OR o.id IS NULL THEN p.take_profit ELSE o.targets END::float8[] AS "takeProfit",
             p.realized_pnl::float8 AS "realizedPnl", NULL AS price, NULL AS "openPnl", p.opened_at AS "openedAt", p.closed_at AS "closedAt",

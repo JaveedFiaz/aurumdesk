@@ -16,23 +16,26 @@ import { paperAccount, paperFigures, type PaperAccount } from './store.js';
 /** One delivery from the price link. */
 export interface Feed {
   /** The current price of each instrument. `at`: when it was received. `t`: the broker's own time of it. */
-  quotes: { instrumentId: string; bid: number; ask: number; open: boolean; at: Date; t: number }[];
+  quotes: { instrumentId: string; bid: number; ask: number; open: boolean; at: Date; t: number; /** Why no new trade may open at this price. */ hold?: string }[];
   /** Every price move since the last delivery, for instruments with a trade. `t` is the broker's time. */
   ticks: { instrumentId: string; t: number; bid: number; ask: number }[];
   /** How far the broker's clock runs ahead of UTC, in milliseconds. */
   clock: number;
   /** More missed price moves follow, so the current price must not be acted on yet. */
   behind: boolean;
+  /** Estimated Exness prices, while the owner's PC is not connected. */
+  estimate?: { /** False: only look after trades that are open. */ enter: boolean };
 }
 
-interface Spec { instrumentId: string; symbol: string; contract: Rules['contract']; swap: SwapTerms | null }
+type Broker = 'EXNESS' | 'ESTIMATE';
+interface Spec { instrumentId: string; broker: Broker; symbol: string; contract: Rules['contract']; swap: SwapTerms | null }
 interface Open extends Spec { id: string; signalId: string | null; orderId: string | null; trade: Trade; swap_: number; night: number; since: number }
 interface Waiting extends Spec { id: string; signalId: string; name: string; direction: Side; type: 'LIMIT' | 'STOP'; price: number; stop: number; targets: number[]; volume: number; riskCheckId: string; version: number }
 
-const SPEC = 'i.id AS instrument_id, i.symbol, coalesce(i.name, i.symbol) AS name, i.tick_size, i.tick_value, i.min_lot, i.max_lot, i.lot_step, i.specification';
-type SpecRow = { instrument_id: string; symbol: string; name: string; tick_size: string; tick_value: string; min_lot: string; max_lot: string | null; lot_step: string; specification: { swap?: SwapTerms } };
+const SPEC = 'i.id AS instrument_id, i.broker, i.symbol, coalesce(i.name, i.symbol) AS name, i.tick_size, i.tick_value, i.min_lot, i.max_lot, i.lot_step, i.specification';
+type SpecRow = { instrument_id: string; broker: Broker; symbol: string; name: string; tick_size: string; tick_value: string; min_lot: string; max_lot: string | null; lot_step: string; specification: { swap?: SwapTerms } };
 const toSpec = (r: SpecRow): Spec => ({
-  instrumentId: r.instrument_id, symbol: r.symbol, swap: r.specification.swap ?? null,
+  instrumentId: r.instrument_id, broker: r.broker, symbol: r.symbol, swap: r.specification.swap ?? null,
   contract: { tickSize: Number(r.tick_size), tickValue: Number(r.tick_value), minLot: Number(r.min_lot), maxLot: r.max_lot === null ? null : Number(r.max_lot), lotStep: Number(r.lot_step) },
 });
 
@@ -42,7 +45,7 @@ const FIGURES_EVERY_MS = 1000;
 const OVER = ['invalid', 'target'];
 
 /**
- * Simulated trading on live Exness prices. Runs only when prices arrive, in the order they happened. Everything it
+ * Simulated trading on live Exness prices, or on estimates of them (estimate.ts). Runs only when prices arrive, in the order they happened. Everything it
  * knows is in the database, and a delivery is stored in one transaction together with how far it got, so a restart
  * at any moment neither repeats nor skips a price move.
  */
@@ -54,7 +57,7 @@ export class PaperEngine {
   constructor(
     private readonly db: Db, private readonly bus: Bus, private readonly signals: SignalEngine, private readonly risk: RiskEngine,
     /** Candles for a conditional plan, or null while they are not loaded. */
-    private readonly candles: (symbol: string, length: CandleLength) => Candle[] | null,
+    private readonly candles: (broker: Broker, symbol: string, length: CandleLength) => Candle[] | null,
     private readonly demo: DemoEngine,
   ) {}
 
@@ -94,7 +97,7 @@ export class PaperEngine {
       const demo = await this.demo.figures();
       if (out.busy || Object.keys(demo).length) this.bus.publish({ type: 'figures', payload: { account: a, positions: { ...positions, ...demo } } });
     }
-    await this.enter(now, f);
+    if (f.estimate?.enter !== false) await this.enter(now, f);
   }
 
   private announce(): void {
@@ -190,7 +193,8 @@ export class PaperEngine {
   }
 
   private async open(tx: Queryable, o: Omit<Waiting, 'id' | 'type' | 'price' | 'riskCheckId'>, orderId: string, price: number, at: Date, account: PaperAccount, logs: AuditInput[], quote: Feed['quotes'][number] | null): Promise<Open> {
-    await this.demo.follow(tx, { ...o, quote: quote && { bid: quote.bid, ask: quote.ask, at: quote.at, open: quote.open } }, logs);
+    // A real order needs Exness's own price.
+    if (o.broker === 'EXNESS') await this.demo.follow(tx, { ...o, quote: quote && { bid: quote.bid, ask: quote.ask, at: quote.at, open: quote.open } }, logs);
     const night = nextNight(at.getTime()), commission = -money((account.costs.commissionPerLot / 2) * o.volume);
     const { rows: [p] } = await tx.query<{ id: string }>(
       `INSERT INTO positions (environment, order_id, signal_id, instrument_id, direction, volume_opened, volume_open, entry_price, stop_loss, take_profit, realized_pnl, opened_at, paper_account_id, swap_at)
@@ -199,7 +203,7 @@ export class PaperEngine {
     await tx.query("INSERT INTO deals (position_id, order_id, kind, reason, volume, price, commission, executed_at) VALUES ($1,$2,'OPEN','SIGNAL',$3,$4,$5,$6)", [p!.id, orderId, o.volume, price, commission, at]);
     await this.signals.settle(tx, o.signalId, 'EXECUTED', 'paper_opened');
     logs.push({ category: 'EXECUTION', event: 'PAPER_OPENED', message: `Paper: ${o.direction === 'BUY' ? 'bought' : 'sold'} ${o.volume} lots of ${o.name} at ${price}, stop ${o.stop}`, data: { positionId: p!.id, signalId: o.signalId } });
-    return { instrumentId: o.instrumentId, symbol: o.symbol, contract: o.contract, swap: o.swap, id: p!.id, signalId: o.signalId, orderId, swap_: 0, night, since: at.getTime(),
+    return { instrumentId: o.instrumentId, broker: o.broker, symbol: o.symbol, contract: o.contract, swap: o.swap, id: p!.id, signalId: o.signalId, orderId, swap_: 0, night, since: at.getTime(),
       trade: { instrument: o.name, direction: o.direction, entry: price, stop: o.stop, targets: nearestFirst(o.targets, o.direction), open: o.volume } };
   }
 
@@ -269,13 +273,14 @@ export class PaperEngine {
 
   /** Returns why the signal has to wait, or nothing. */
   private async tryOne(s: Signal, now: Date, f: Feed): Promise<string> {
-    const i = await instrumentFor(this.db, s.instrument!);
-    if (!i) return `Your Exness account does not offer ${s.instrument}.`;
+    const broker: Broker = f.estimate ? 'ESTIMATE' : 'EXNESS', i = await instrumentFor(this.db, s.instrument!, broker);
+    if (!i) return f.estimate ? `Without your PC only gold and Bitcoin can be paper traded, not ${s.instrument}.` : `Your Exness account does not offer ${s.instrument}.`;
     const q = f.quotes.find((x) => x.instrumentId === i.instrumentId);
-    if (!q) return ''; // The price arrives with the next delivery.
+    if (!q) return f.estimate ? `Compare the price of ${s.instrument} with your Exness app first, in Settings.` : ''; // The price arrives with the next delivery.
+    if (q.hold) return q.hold;
     const retest = s.retest && s.entryType !== 'MARKET';
     if (retest) {
-      const length = candleLength(s.timeframe), candles = this.candles(i.symbol, length);
+      const length = candleLength(s.timeframe), candles = this.candles(broker, i.symbol, length);
       if (!candles) return '';
       if (!closedBeyond(candles, s, Date.parse(s.signalledAt), length)) return s.entryType === 'LIMIT' ? `The price has to reach the area, then a ${length} candle has to close ${s.direction === 'BUY' ? 'above' : 'below'} it.` : `No ${length} candle has closed ${s.direction === 'BUY' ? 'above' : 'below'} the entry yet.`;
     }
@@ -291,7 +296,7 @@ export class PaperEngine {
         environment: 'PAPER', signalId: s.id, instrumentId: i.instrumentId, now, ...(retest && { entryType: 'LIMIT' as const }),
         account: { equity: figures.account.equity!, freeMargin: figures.account.freeMargin!, currency: account.currency, leverage: account.leverage },
         // Entry and exit can each slip.
-        quote: { source: 'EXNESS', bid: tick.bid, ask: tick.ask, at: q.at, open: q.open }, costs: { commissionPerLot: account.costs.commissionPerLot, slippage: tidy(slippage(tick, rules) * 2) },
+        quote: { source: broker, bid: tick.bid, ask: tick.ask, at: q.at, open: q.open }, costs: { commissionPerLot: account.costs.commissionPerLot, slippage: tidy(slippage(tick, rules) * 2) },
       });
       let said = '';
       if (check.outcome === 'ASK') {
@@ -379,7 +384,7 @@ export class PaperEngine {
 }
 
 /** The Exness instrument for an everyday name. The exact symbol wins over one with a suffix. */
-export async function instrumentFor(q: Queryable, name: string): Promise<Spec | null> {
-  const r = (await q.query<SpecRow>(`SELECT ${SPEC} FROM instruments i WHERE i.broker = 'EXNESS' AND (i.name = $1 OR i.symbol = $1) AND i.tradable ORDER BY i.symbol = $1 DESC, length(i.symbol), i.symbol LIMIT 1`, [name])).rows[0];
+export async function instrumentFor(q: Queryable, name: string, broker: Broker = 'EXNESS'): Promise<Spec | null> {
+  const r = (await q.query<SpecRow>(`SELECT ${SPEC} FROM instruments i WHERE i.broker = $2 AND (i.name = $1 OR i.symbol = $1) AND i.tradable ORDER BY i.symbol = $1 DESC, length(i.symbol), i.symbol LIMIT 1`, [name, broker])).rows[0];
   return r ? toSpec(r) : null;
 }

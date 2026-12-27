@@ -10,7 +10,7 @@ import { useAgent, useLive } from '../components/session';
 import { entryText, eventText, Reasons, StopText, Trade } from '../components/signal';
 import { Areas } from '../components/terminal/areas';
 import { Count } from '../components/terminal/canvas';
-import { useMarkets, usePlans } from '../components/terminal/data';
+import { movePlan, useMarkets, usePlans } from '../components/terminal/data';
 import { Journal, Verdict } from '../components/terminal/decisions';
 import { LiveChart } from '../components/terminal/live-chart';
 import { Markets, Race } from '../components/terminal/markets';
@@ -24,7 +24,8 @@ export default function OverviewPage() {
   const [marketId, setMarketId] = useState('BTC');
   const [interval, setInterval] = useState<MarketInterval>('1m');
   const { markets, source, error } = useMarkets(interval);
-  const { plans, error: planError } = usePlans();
+  const { plans: found, error: planError } = usePlans();
+  const plans = useMemo(() => found && (found.source === source ? { ...found, markets: found.markets.map((p) => movePlan(p, markets?.find((m) => m.id === p.id))) } : found), [found, source, markets]);
   const { data, error: signalError } = useLive<{ signals: Signal[] }>('/signals?limit=7');
   const signals = data?.signals ?? null;
   const open = usePositions('open').data?.positions, closed = usePositions('closed').data?.positions, demoOpen = usePositions('open', 'DEMO').data?.positions, demoClosed = usePositions('closed', 'DEMO').data?.positions;

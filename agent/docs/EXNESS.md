@@ -2,6 +2,8 @@
 
 The agent uses prices from your own MetaTrader 5, signed in to an Exness **demo** account. A small program on the PC sends them to the agent and, if you allow it, places the agent's orders on that demo account.
 
+No PC? [Paper trading without one](ESTIMATES.md) works with estimated prices.
+
 ## Connect the PC
 
 1. Install MetaTrader 5 from Exness and sign in to your demo account there. Use this name and password only in MetaTrader.

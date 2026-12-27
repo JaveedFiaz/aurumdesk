@@ -1,1 +1,1 @@
-export function startFakeMarket(port?: number): Promise<{ url: string; state: { requests: string[]; broken: boolean }; close: () => void }>;
+export function startFakeMarket(port?: number): Promise<{ url: string; state: { requests: string[]; broken: boolean; gold: number; bitcoin: number; goldAt?: number; goldOnce?: number }; close: () => void }>;

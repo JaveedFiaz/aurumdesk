@@ -1,4 +1,4 @@
-import { paperCostsSchema, paperRestartSchema } from '@agent/shared';
+import { estimateSwitchSchema, paperCostsSchema, paperRestartSchema, priceCheckSchema } from '@agent/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireRole } from '../auth.js';
@@ -8,6 +8,7 @@ import type { DemoEngine } from '../demo/engine.js';
 import { audit } from '../audit.js';
 import type { SettingsService } from '../settings.js';
 import type { Db } from '../db/index.js';
+import type { Estimates } from '../estimate.js';
 import { deliverySchema, type ExnessPrices } from '../exness/link.js';
 import { priceProgram } from '../exness/program.js';
 import type { PaperEngine } from '../paper/engine.js';
@@ -18,7 +19,7 @@ const byId = z.object({ id: z.uuid() });
 /** The price link's own address. app.ts lets it in with the link's token instead of a signed-in user. */
 export const LINK_PATH = '/api/exness/prices';
 
-export function tradingRoutes(app: FastifyInstance, d: { config: Config; db: Db; bus: Bus; paper: PaperEngine; demo: DemoEngine; settings: SettingsService; exness: ExnessPrices; replays: Replays }) {
+export function tradingRoutes(app: FastifyInstance, d: { config: Config; db: Db; bus: Bus; paper: PaperEngine; demo: DemoEngine; settings: SettingsService; exness: ExnessPrices; estimate: Estimates; replays: Replays }) {
   const viewer = { preHandler: requireRole('VIEWER') }, trader = { preHandler: requireRole('TRADER') }, owner = { preHandler: requireRole('OWNER') };
 
   // Large only while catching up after a pause. The rate limit would stop that too.
@@ -53,6 +54,10 @@ export function tradingRoutes(app: FastifyInstance, d: { config: Config; db: Db;
   app.get('/api/paper', viewer, () => paperView(d.db));
   app.put('/api/paper/costs', owner, async (req) => { await d.paper.setCosts(paperCostsSchema.parse(req.body), req.user!.id); return paperView(d.db); });
   app.post('/api/paper/restart', owner, async (req) => { await d.paper.restart(paperRestartSchema.parse(req.body).balance, req.user!.id); return paperView(d.db); });
+
+  app.get('/api/estimate', viewer, () => d.estimate.view());
+  app.post('/api/estimate/check', owner, async (req) => { await d.estimate.compare(priceCheckSchema.parse(req.body), req.user!.id); return d.estimate.view(); });
+  app.put('/api/estimate', owner, async (req) => { await d.estimate.turn(estimateSwitchSchema.parse(req.body), req.user!.id); return d.estimate.view(); });
 
   app.get('/api/replays', viewer, async () => ({ replays: await d.replays.list() }));
   app.post('/api/replays', trader, async (req) => {

@@ -62,7 +62,7 @@ export class RiskEngine {
     const spec = (await tx.query<{ broker: string; symbol: string; tick_size: string | null; tick_value: string | null; min_lot: string | null; max_lot: string | null; lot_step: string | null; min_stop_ticks: string | null; tradable: boolean }>(
       'SELECT * FROM instruments WHERE id = $1', [o.instrumentId])).rows[0];
     if (!spec) throw new Error('The instrument does not exist.');
-    if (spec.broker !== 'EXNESS') throw new Error('Only Exness instruments can be traded.');
+    if (spec.broker !== o.quote.source || (spec.broker !== 'EXNESS' && !(spec.broker === 'ESTIMATE' && o.environment === 'PAPER'))) throw new Error('Only Exness instruments can be traded.');
     const num = (v: string | null) => (v === null ? NaN : Number(v)); // NaN is refused by the gate.
 
     const day = await today(tx, o.environment, now);
@@ -81,7 +81,7 @@ export class RiskEngine {
     const used = (await tx.query("SELECT 1 FROM orders WHERE signal_id = $1 AND environment = $2 AND status NOT IN ('REJECTED','CANCELLED') LIMIT 1", [s.id, o.environment])).rowCount! > 0;
 
     const decision = checkTrade({
-      signal: { ...levelsOf(s), ...(o.entryType && { entryType: o.entryType }), status: s.status, expiresAt: s.expiresAt ? new Date(s.expiresAt) : null, reasons: s.reasons.map((r) => r.code) }, controls, risk, account: o.account, quote: o.quote, costs: o.costs, used, now,
+      signal: { ...levelsOf(s), ...(o.entryType && { entryType: o.entryType }), status: s.status, expiresAt: s.expiresAt ? new Date(s.expiresAt) : null, reasons: s.reasons.map((r) => r.code) }, controls, risk, account: o.account, quote: o.quote, costs: o.costs, used, now, paper: o.environment === 'PAPER',
       contract: { tickSize: num(spec.tick_size), tickValue: num(spec.tick_value), minLot: num(spec.min_lot), maxLot: spec.max_lot === null ? null : Number(spec.max_lot), lotStep: num(spec.lot_step), minStopTicks: Number(spec.min_stop_ticks ?? 0), tradable: spec.tradable },
       day: day && { startEquity: day.startEquity, realized: realized! },
       open: open.map((x) => ({ risk: x.risk === null ? null : Number(x.risk), exposure: num(x.exposure) })),

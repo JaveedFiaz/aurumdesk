@@ -32,6 +32,10 @@ const schema = z.object({
   COOKIE_SECURE: bool,
   /** Public market data, no key. Only changed for tests. */
   MARKET_DATA_URL: address('https://data-api.binance.vision'),
+  /** Public price of real gold, no key. Only changed for tests. */
+  GOLD_PRICE_URL: address('https://forex-data-feed.swissquote.com'),
+  /** Hosting services put a free agent to sleep without visitors. With 1 it visits itself, which uses up the free hours. */
+  KEEP_AWAKE: bool,
   /** Only changed for tests or a self-hosted Bot API server. It receives the bot token. */
   TELEGRAM_API_URL: address('https://api.telegram.org'),
   /** Only changed for tests. It receives the YouTube key. */

@@ -46,9 +46,11 @@ Browser <--HTTP + WebSocket--> API --> PostgreSQL (source of truth)
 - **`bridge/exness_prices.py`** runs on the owner's PC, reads MetaTrader 5 and posts to `POST /api/exness/prices`. It has its own token, derived from `ENCRYPTION_KEY`, which opens nothing else. It checks for a demo account at every step.
 - **`apps/api/src/paper`**: `sim.ts` is the whole simulation as pure functions. `engine.ts` applies each delivery in one transaction together with `quotes.cursor`, so every price counts exactly once, also after a crash. `replay.ts` runs the same simulation on past candles.
 
+- **`apps/api/src/estimate.ts`** feeds the same paper engine without the PC: a public price plus the difference the owner measured. Its instruments have the broker `ESTIMATE`, which the gate and `guard_order` accept for paper only. Measured results: [ESTIMATES.md](ESTIMATES.md).
+
 ## Prices on the dashboard
 
-With the PC connected, candles come from Exness. Until then there are two sources, both for viewing only and never used for trades.
+With the PC connected, candles come from Exness. Until then there are two sources, for viewing. Trades never use them directly.
 
 - **TradingView's official chart** runs in a sandboxed frame. `https://www.tradingview-widget.com` is the only outside address the content security policy allows. The dashboard cannot read prices from it.
 - **`GET /api/market`** serves candles of 8 markets from Binance's public market data (`MARKET_DATA_URL`, no key). The server asks only while an Overview page is open, once for all of them, and at most every 1.5 seconds.
@@ -58,5 +60,5 @@ The wheel and the live candles are drawn on canvas in `apps/web/components/termi
 - **`apps/api/src/demo/engine.ts`** copies paper trades to the demo account. The paper trade is the plan, the demo trade follows it. Each has its own risk check, a number of its own in MetaTrader 5 (`magic`) and a unique execution key. An order is marked as sent before it is handed over, is handed over once, and is afterwards only looked up, never repeated. The program refuses it on a real account, when late, or when the price moved. `guard_demo_order` refuses demo orders in the database while they are switched off.
 - **`apps/api/src/alerts.ts`, `backup.ts`**: web push to known push services only, and AES-256-GCM backups that load only into an empty agent.
 - **`packages/shared/src/zones.ts`** finds the buy and sell areas for the chart and for every market. No trading code uses it. Measured results: [AREAS.md](AREAS.md).
-- **The `guard_order` trigger** repeats the most important rules in the database: an order needs its own passed check, at most a minute old, for an Exness instrument, while new trading is on.
+- **The `guard_order` trigger** repeats the most important rules in the database: an order needs its own passed check, at most a minute old, for an Exness instrument (or an estimated one, for paper only), while new trading is on.
 - **`packages/shared/src/risk.ts`** has the stop and size calculation. The API and the dashboard use the same code.

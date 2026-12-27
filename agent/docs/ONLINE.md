@@ -20,7 +20,7 @@ HTTPS only, sign-in for everything except the health check, a limit on wrong pas
 
 ## Limits of the free plans
 
-- The service sleeps after about 15 minutes without visitors. The next visit takes about a minute. While asleep it does **not** read Telegram or trade. Prices from your PC keep it awake.
+- The service sleeps after about 15 minutes without visitors. The next visit takes about a minute. While asleep it does **not** read Telegram or trade. Prices from your PC keep it awake. So does `KEEP_AWAKE=1`, where the service visits itself.
 - All free services of one account share 750 hours a month.
 - A free database is deleted after about 30 days, unless you upgrade it. [Move to a new one](CARE.md) with a backup before that.
 - Do not run the PC version and the online version with the same Telegram account at the same time. They do not share data.

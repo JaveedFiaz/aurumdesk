@@ -6,6 +6,7 @@ import { requireRole } from '../auth.js';
 import type { Bus } from '../bus.js';
 import type { Db } from '../db/index.js';
 import { HttpError } from '../errors.js';
+import type { Estimates } from '../estimate.js';
 import type { ExnessPrices } from '../exness/link.js';
 import type { MarketFeed } from '../market.js';
 import { CURRENT, paperFigures } from '../paper/store.js';
@@ -21,7 +22,7 @@ const logQuery = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(100),
 });
 
-export function systemRoutes(app: FastifyInstance, d: { db: Db; bus: Bus; settings: SettingsService; market: MarketFeed; exness: ExnessPrices; engine: SignalEngine; phoneUrl: string | null; hosted: boolean }) {
+export function systemRoutes(app: FastifyInstance, d: { db: Db; bus: Bus; settings: SettingsService; market: MarketFeed; exness: ExnessPrices; estimate: Estimates; engine: SignalEngine; phoneUrl: string | null; hosted: boolean }) {
   const viewer = { preHandler: requireRole('VIEWER') };
   const trader = { preHandler: requireRole('TRADER') };
   const owner = { preHandler: requireRole('OWNER') };
@@ -64,7 +65,7 @@ export function systemRoutes(app: FastifyInstance, d: { db: Db; bus: Bus; settin
 
   app.get('/api/market', viewer, async (req) => {
     const { interval, tail } = z.object({ interval: z.enum(MARKET_INTERVALS).default('1m'), tail: z.coerce.number().int().min(2).max(120).optional() }).parse(req.query);
-    const view = await d.exness.view(interval) ?? await d.market.view(interval);
+    const view = await d.exness.view(interval) ?? d.estimate.shift(await d.market.view(interval));
     // A dashboard that has the candles already only needs the newest ones.
     return tail ? { ...view, markets: view.markets.map((m) => ({ ...m, candles: m.candles.slice(-tail) })) } : view;
   });

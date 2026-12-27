@@ -4,6 +4,7 @@ import { Smartphone } from 'lucide-react';
 import { useState } from 'react';
 import { AiPanel } from '../../components/ai-panel';
 import { AlertsPanel, BackupPanel, DemoPanel } from '../../components/care-panels';
+import { EstimatePanel } from '../../components/estimate-panel';
 import { ExnessPanel, PaperPanel } from '../../components/paper-panels';
 import { useAgent } from '../../components/session';
 import { api, errorText } from '../../lib/api';
@@ -41,6 +42,7 @@ export default function SettingsPage() {
         </div>
         {error && <p role="alert" className="border-t border-line px-4 py-3 text-down">{error}</p>}
       </fieldset>
+      <EstimatePanel />
       <ExnessPanel />
       <DemoPanel />
       <PaperPanel />

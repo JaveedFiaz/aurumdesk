@@ -15,6 +15,25 @@ Updated 2026-12-27. Current state: **Paper trading and orders on the Exness demo
 | 9. Final dashboard | Every page works with paper and demo trades |
 | 10. Reliability and deployment | Docker, Windows scripts, restart recovery, online hosting, encrypted backups, phone alerts |
 
+## Paper trading without a PC
+
+Asked for by the owner, who has no computer: follow a public price, corrected by the measured difference to Exness. Details and measurements: [docs/ESTIMATES.md](docs/ESTIMATES.md).
+
+| Requirement | State |
+|---|---|
+| The owner types the Exness price; the agent works out the difference, and refuses wrong numbers, closed markets and moments when the price runs | Done |
+| Gold follows real gold, Bitcoin follows Binance. The difference to Exness's published prices was measured over 15 days | Done |
+| Paper trades only. The risk gate and the database refuse estimates for the demo account | Done |
+| Real Exness prices take over new trades as soon as a PC sends them | Done |
+| Trades, chart and areas are labelled as estimated; gaps while a trade was open are logged | Done |
+
+| Check | Result |
+|---|---|
+| API, engine, rules, database and stream tests | 488 passed |
+| Browser tests, one of them for this page on a phone screen | 4 passed |
+
+**Not tested:** a comparison with the owner's Exness app, and a trade while the gold market is open.
+
 ## Chart and areas
 
 | Requirement | State |
@@ -130,7 +149,7 @@ Runs before every order: everything below.
 | Refused: no stop, expired, repeated or blocked signal, old price, closed market, price already past the stop or a target, unknown account values | Done |
 | Size never grows after a loss. Open risk and today's losses only make it smaller | Done |
 | Daily loss lock: new trading goes off, shown on every page, unlocked by you and only after the day has ended | Done |
-| Only prices and instruments from Exness | Done. Any other source is refused |
+| Only prices and instruments from Exness | Done. Estimated prices only for paper trades, see above |
 | The database itself refuses an order without its own passed check, with a larger size, or while trading is off | Done |
 | Every check is stored with all its figures and cannot be changed | Done |
 | Cancel waiting orders at the daily lock, manage open trades, compare the live account | Done |

@@ -1,10 +1,22 @@
 'use client';
-import type { Candle, Market, MarketInterval, MarketView, PlanView, Signal } from '@agent/shared';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Candle, Market, MarketInterval, MarketPlan, MarketView, PlanView, Signal } from '@agent/shared';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorText } from '../../lib/api';
 import { join } from './view';
 
 export const COLOR: Record<string, string> = { GOLD: '#ffc94d', BTC: '#ff9f5a', ETH: '#a9b8ff', EUR: '#7fd1ff', XAG: '#d5dde6', GBP: '#c3a6ff', JPY: '#ff9ec4', OIL: '#7ef0c0', SOL: '#c3a6ff', BNB: '#ffe27a', XRP: '#f2f6f8', ADA: '#7ef0c0' };
+
+/** Candles as they arrive, and moved to the estimated Exness price for everything that is shown. */
+export type Shown = Market & { raw?: Candle[] };
+const moved = (list: Candle[], by: number) => list.map(([t, o, h, l, c, v]): Candle => [t, o + by, h + by, l + by, c + by, v]);
+const show = (m: Market): Shown => (m.shift ? { ...m, raw: m.candles, candles: moved(m.candles, m.shift) } : m);
+/** Areas found on public prices, moved like the candles. */
+export function movePlan(p: MarketPlan, m?: Market): MarketPlan {
+  const by = m?.shift;
+  if (!by) return p;
+  return { ...p, name: m.name, exact: m.exact, price: p.price + by, yesterday: p.yesterday && { high: p.yesterday.high + by, low: p.yesterday.low + by },
+    areas: p.areas.map((z) => ({ ...z, low: z.low + by, high: z.high + by, stop: z.stop + by, target: z.target === null ? null : z.target + by })) };
+}
 
 /** Prices every second while the page is visible. After the first time only the newest candles are fetched. Old prices stay on screen with a warning. */
 export function useMarkets(interval: MarketInterval) {
@@ -32,7 +44,8 @@ export function useMarkets(interval: MarketInterval) {
     return () => { stop = true; clearTimeout(timer); };
   }, [interval]);
   // After switching the candle length, the previous candles are not shown under the new name.
-  return { markets: state.view?.interval === interval ? state.view.markets : null, source: state.view?.source ?? null, error: state.error };
+  const markets = useMemo(() => (state.view?.interval === interval ? state.view.markets.map(show) : null), [state.view, interval]);
+  return { markets, source: state.view?.source ?? null, error: state.error };
 }
 
 /** The areas of every market, worked out by the agent about every two minutes. */
@@ -55,13 +68,13 @@ export function usePlans(): { plans: PlanView | null; error: string } {
 }
 
 /** All loaded candles of the market on the chart. `older` fetches more when the chart is moved back. */
-export function useCandles(m: Market | null, interval: MarketInterval, source: string | null) {
+export function useCandles(m: Shown | null, interval: MarketInterval, source: string | null) {
   const key = m ? `${source} ${m.id} ${interval}` : '';
   const store = useRef<{ key: string; list: Candle[]; from: Candle[] | null; busy: boolean; done: boolean }>({ key: '', list: [], from: null, busy: false, done: false });
   const [, draw] = useState(0);
-  const s = store.current;
-  if (s.key !== key) store.current = { key, list: m?.candles ?? [], from: m?.candles ?? null, busy: false, done: false };
-  else if (m && s.from !== m.candles) { const list = join(s.list, m.candles); if (list === m.candles) s.done = false; s.list = list; s.from = m.candles; }
+  const s = store.current, raw = m ? m.raw ?? m.candles : null;
+  if (s.key !== key) store.current = { key, list: raw ?? [], from: raw, busy: false, done: false };
+  else if (raw && s.from !== raw) { const list = join(s.list, raw); if (list === raw) s.done = false; s.list = list; s.from = raw; }
   const older = useCallback(async () => {
     const at = store.current, id = at.key.split(' ')[1], length = at.key.split(' ')[2];
     if (at.busy || at.done || !at.list.length) return;
@@ -77,7 +90,9 @@ export function useCandles(m: Market | null, interval: MarketInterval, source: s
     } catch { await new Promise((r) => setTimeout(r, 3000)); }
     finally { at.busy = false; }
   }, []);
-  return { list: store.current.list, older };
+  const now = store.current.list, by = m?.shift;
+  const list = useMemo(() => (by ? moved(now, by) : now), [now, by]);
+  return { list, older };
 }
 
 export const last = (m: Market) => m.candles.at(-1)![4];

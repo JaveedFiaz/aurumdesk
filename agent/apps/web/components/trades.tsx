@@ -40,7 +40,7 @@ export function PositionTable({ state, limit = 500, environment }: { state: 'ope
               const now = figures[p.id] ?? p, result = closed ? p.realizedPnl : now.openPnl === null ? null : now.openPnl + p.realizedPnl;
               return (
                 <tr key={p.id} className={ROW}>
-                  <td><Trade s={{ instrument: p.name ?? p.symbol, direction: p.direction }} /> <Badge tone="info">{p.environment === 'PAPER' ? 'Paper' : 'Demo'}</Badge>{p.source && <span className="block text-xs text-dim">{p.source}</span>}</td>
+                  <td><Trade s={{ instrument: p.name ?? p.symbol, direction: p.direction }} /> <Badge tone="info">{p.environment === 'PAPER' ? 'Paper' : 'Demo'}</Badge>{p.estimated && <> <Badge tone="dim">Estimated prices</Badge></>}{p.source && <span className="block text-xs text-dim">{p.source}</span>}</td>
                   <td className={`text-right font-semibold ${pnlTone(result ?? 0)}`}>{result === null ? <NoData /> : amount(result, currency, true)}</td>
                   <td>{closed ? p.volumeOpened : p.volumeOpen}</td><td>{p.entryPrice}</td>{!closed && <td>{now.price ?? <NoData />}</td>}<td>{p.stopLoss ?? 'none'}</td><td>{p.takeProfit.join(', ') || 'none'}</td><td className="text-dim">{time(p.openedAt)}</td>
                   {closed && <><td className="text-dim">{time(p.closedAt!)}</td><td className="text-dim">{CLOSED_BY[p.closeReason ?? ''] ?? <NoData />}</td></>}
@@ -77,7 +77,7 @@ export function WaitingOrders() {
   );
 }
 
-/** Results of closed paper trades. Nothing is estimated. */
+/** Results of closed paper trades. */
 export function Performance({ full = false }: { full?: boolean }) {
   const { data: view, error } = useLive<PaperView>('/paper', 'trades');
   const { data } = usePositions('closed');

@@ -160,6 +160,8 @@ export interface Position {
   symbol: string;
   /** The everyday name, for example XAUUSD. */
   name: string | null;
+  /** Traded at estimated Exness prices, without the owner's PC. */
+  estimated: boolean;
   direction: 'BUY' | 'SELL';
   volumeOpened: number;
   volumeOpen: number;
@@ -192,9 +194,30 @@ export interface Market {
   /** False when the price is only close to the instrument's, as with a gold token. */
   exact: boolean;
   candles: Candle[];
+  /** Add this to the candles for the estimated Exness price. */
+  shift?: number;
 }
 /** `EXNESS`: the owner's MetaTrader 5. `BINANCE`: public prices for watching while that is off, never used for a trade. */
 export interface MarketView { source: 'EXNESS' | 'BINANCE'; interval: MarketInterval; markets: Market[] }
+
+/** Paper trading without the owner's PC: public prices, corrected by the difference to the Exness price the owner reads in the app. */
+export interface EstimateView {
+  enabled: boolean;
+  /** Real Exness prices arrive, so no new trade uses an estimate. */
+  exness: boolean;
+  /** An account must be started first. */
+  needsBalance: boolean;
+  markets: {
+    instrument: string; name: string; source: string;
+    state: 'OK' | 'CHECK' | 'CLOSED' | 'WAIT' | 'DOWN';
+    detail: string;
+    bid: number | null; ask: number | null;
+    check: { bid: number; ask: number; difference: number; unsure: number; at: string; /** How much the difference changed since the comparison before. */ moved: { by: number; hours: number } | null } | null;
+  }[];
+}
+export const priceCheckSchema = z.object({ instrument: z.string().max(16), bid: z.number().positive().finite(), ask: z.number().positive().finite() }).strict()
+  .refine((c) => c.ask >= c.bid, { path: ['ask'], message: 'The buy price cannot be lower than the sell price' });
+export const estimateSwitchSchema = z.object({ enabled: z.boolean(), balance: z.number().min(10).max(10_000_000).optional() }).strict();
 
 export interface SessionUser {
   id: string;

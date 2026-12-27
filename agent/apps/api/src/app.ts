@@ -22,6 +22,7 @@ import { streamRoutes } from './routes/stream.js';
 import { sourceRoutes } from './routes/sources.js';
 import { telegramAccountRoutes } from './routes/telegram-account.js';
 import { systemRoutes } from './routes/system.js';
+import { Estimates, stayAwake } from './estimate.js';
 import { ExnessPrices, isLinkToken } from './exness/link.js';
 import { MarketFeed } from './market.js';
 import { PaperEngine } from './paper/engine.js';
@@ -33,9 +34,9 @@ import { SignalEngine } from './signals/engine.js';
 import type { OpenAccount } from './telegram/account.js';
 import { inlineScriptHashes } from './web.js';
 
-export interface AppDeps { config: Config; db: Db; bus: Bus; logger?: boolean; wake?: () => void; aiBaseUrl?: string; openAccount?: OpenAccount; /** For tests. */ push?: Send; restart?: () => void }
+export interface AppDeps { config: Config; db: Db; bus: Bus; logger?: boolean; wake?: () => void; aiBaseUrl?: string; openAccount?: OpenAccount; /** For tests. */ push?: Send; restart?: () => void; /** For tests. */ estimateEveryMs?: number }
 
-export async function buildApp({ config, db, bus, logger = false, wake = () => {}, aiBaseUrl, openAccount, push, restart = () => {} }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({ config, db, bus, logger = false, wake = () => {}, aiBaseUrl, openAccount, push, restart = () => {}, estimateEveryMs }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({ logger: logger && { level: 'warn', redact: ['req.headers.cookie', 'req.headers.authorization'] }, bodyLimit: 256 * 1024 });
   const auth = new Auth(db, config);
   app.decorateRequest('user', null);
@@ -115,14 +116,15 @@ export async function buildApp({ config, db, bus, logger = false, wake = () => {
   const settings = new SettingsService(db, bus), exness = new ExnessPrices(db, bus), replays = new Replays(db, bus);
   const risk = new RiskEngine(db, settings), demo = new DemoEngine(db, bus, risk), backups = new Backups(db), alerts = new Alerts(db, bus, config, push);
   // Paper trading runs here, where the prices arrive. No prices, no trading.
-  const paper = new PaperEngine(db, bus, engine, risk, (symbol, length) => exness.candles(symbol, length), demo);
+  const paper: PaperEngine = new PaperEngine(db, bus, engine, risk, (broker, symbol, length) => broker === 'EXNESS' ? exness.candles(symbol, length) : estimate.candles(symbol, length), demo);
+  const estimate: Estimates = new Estimates(db, bus, paper, exness, { gold: config.GOLD_PRICE_URL, bitcoin: config.MARKET_DATA_URL }, estimateEveryMs);
   exness.use(paper, replays, demo, () => backups.wanted());
   exness.onOtherAccount = async () => { await settings.setDemoOrders(false, null); };
-  const stops = [alerts.start(), exness.watch()];
+  const stops = [alerts.start(), exness.watch(), estimate.start(), ...(config.KEEP_AWAKE && config.PUBLIC_URL ? [stayAwake(config.PUBLIC_URL)] : [])];
   app.addHook('onClose', async () => stops.forEach((stop) => stop()));
   careRoutes(app, { config, db, bus, alerts, backups, restart });
-  systemRoutes(app, { phoneUrl: config.PHONE_URL ?? null, hosted: !!config.PUBLIC_URL, engine, market: new MarketFeed(config.MARKET_DATA_URL), exness, db, bus, settings });
-  tradingRoutes(app, { config, db, bus, paper, demo, exness, replays, settings });
+  systemRoutes(app, { phoneUrl: config.PHONE_URL ?? null, hosted: !!config.PUBLIC_URL, engine, market: new MarketFeed(config.MARKET_DATA_URL), exness, estimate, db, bus, settings });
+  tradingRoutes(app, { config, db, bus, paper, demo, exness, estimate, replays, settings });
   signalRoutes(app, { config, db, bus, engine, wake, aiBaseUrl });
   sourceRoutes(app, { config, db, bus });
   streamRoutes(app, { config, db, bus, engine, wake });

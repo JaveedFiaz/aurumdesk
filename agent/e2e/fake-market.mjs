@@ -5,8 +5,15 @@ const BASE = { PAXGUSDT: 4320, BTCUSDT: 60000, ETHUSDT: 2400, EURUSDT: 1.085, SO
 const STEP = { '1m': 60e3, '5m': 300e3, '15m': 900e3, '1h': 3600e3, '4h': 14400e3, '1d': 86400e3 };
 
 export function startFakeMarket(port = 0) {
-  const state = { requests: [], broken: false };
+  const state = { requests: [], broken: false, gold: 4318, bitcoin: 60050 };
   const server = http.createServer((req, res) => {
+    if (req.url.startsWith('/public-quotes/')) {
+      if (state.broken) { res.statusCode = 503; return res.end(); }
+      const gold = state.goldOnce ?? state.gold;
+      state.goldOnce = undefined;
+      return res.end(JSON.stringify([{ ts: state.goldAt ?? Date.now(), spreadProfilePrices: [{ bid: gold - 0.2, ask: gold + 0.2 }] }]));
+    }
+    if (req.url.startsWith('/api/v3/ticker/bookTicker')) return res.end(JSON.stringify({ symbol: 'BTCUSDT', bidPrice: String(state.bitcoin - 1), askPrice: String(state.bitcoin + 1) }));
     state.requests.push(req.url);
     const q = new URL(req.url, 'http://x').searchParams;
     const base = BASE[q.get('symbol')], step = STEP[q.get('interval')], shift = Object.keys(BASE).indexOf(q.get('symbol'));
