@@ -19,8 +19,9 @@ function Find-Python {
 }
 function Stop-With($text) { Write-Host ''; Write-Host $text -ForegroundColor Red; exit 1 }
 
-Write-Host 'AurumDesk: Exness prices for your agent' -ForegroundColor Green
-Write-Host 'It only reads prices from MetaTrader 5. It cannot place orders and never asks for your password.'
+Write-Host 'AurumDesk: MetaTrader 5 for your agent' -ForegroundColor Green
+Write-Host 'It sends prices to your agent, carries out its orders on your Exness DEMO account, and keeps a daily backup.'
+Write-Host 'It stops at a real account and never asks for your password.'
 $folder = Join-Path $env:LOCALAPPDATA 'AurumDesk'
 New-Item -ItemType Directory -Force -Path $folder | Out-Null
 

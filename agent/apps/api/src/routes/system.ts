@@ -39,7 +39,7 @@ export function systemRoutes(app: FastifyInstance, d: { db: Db; bus: Bus; settin
       checkInfrastructure(d.db, d.bus),
       listIntegrations(d.db),
       listAudit(d.db, { limit: 12 }),
-      // Paper and broker results are never added together. Demo trades arrive in Phase 8.
+      // Paper and demo results are never added together. These are the paper ones.
       d.db.query<Overview['trades']>(
         `SELECT count(*) FILTER (WHERE closed_at IS NOT NULL)::int AS total,
                 count(*) FILTER (WHERE closed_at IS NOT NULL AND realized_pnl > 0)::int AS winning,

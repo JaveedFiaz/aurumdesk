@@ -7,6 +7,8 @@ export type Environment = 'PAPER' | 'DEMO';
 const HOUR = 3_600_000;
 /** Paper days belong to one paper account. $1 is the environment. */
 const ACCOUNT = `CASE WHEN $1 = 'PAPER' THEN (SELECT id FROM paper_accounts WHERE ended_at IS NULL) END`;
+/** Demo days belong to one demo account. */
+const DEMO_ACCOUNT = `CASE WHEN $1 = 'DEMO' THEN (SELECT config->>'key' FROM integrations WHERE id = 'EXNESS') END`;
 export const failing = (checks: Check[]) => checks.filter((c) => c.result !== 'ok').map((c) => `${c.id}:${c.result}`).join();
 
 /** The next time the clock shows this hour, UTC. */
@@ -32,7 +34,7 @@ export class RiskEngine {
       const { risk, controls } = await getSettings(tx);
       let day = await today(tx, environment, now);
       if (!day && equity > 0) {
-        await tx.query(`INSERT INTO risk_days (environment, started_at, ends_at, start_equity, paper_account_id) VALUES ($1,$2,$3,$4,${ACCOUNT})`, [environment, now, nextReset(now, risk.dailyResetHourUtc), equity]);
+        await tx.query(`INSERT INTO risk_days (environment, started_at, ends_at, start_equity, paper_account_id, account_key) VALUES ($1,$2,$3,$4,${ACCOUNT},${DEMO_ACCOUNT})`, [environment, now, nextReset(now, risk.dailyResetHourUtc), equity]);
         day = await today(tx, environment, now);
       }
       return { day, risk, lockedUntil: controls.dailyLockUntil };
@@ -49,7 +51,7 @@ export class RiskEngine {
    * Checks one signal against live figures and records the result for good. Run it in the transaction
    * that creates the order: checks wait for each other, so two trades cannot use the same budget.
    */
-  async check(tx: Queryable, o: { environment: Environment; signalId: string; instrumentId: string; account: Account; quote: Quote; costs: Costs; now?: Date; /** For a retest: the entry has become a limit order. */ entryType?: 'LIMIT' }): Promise<Decision & { id: string }> {
+  async check(tx: Queryable, o: { environment: Environment; signalId: string; instrumentId: string; account: Account; quote: Quote; costs: Costs; now?: Date; /** For a retest the entry has become a limit order. For the demo account it is always a trade at the market. */ entryType?: 'LIMIT' | 'MARKET' }): Promise<Decision & { id: string }> {
     await tx.query("SELECT pg_advisory_xact_lock(hashtext('aurumdesk-agent:risk'))");
     await tx.query('SELECT 1 FROM settings FOR SHARE');
     const { risk, controls } = await getSettings(tx);
@@ -99,6 +101,6 @@ export class RiskEngine {
 
 export async function today(q: Queryable, environment: Environment, now: Date): Promise<{ startedAt: Date; endsAt: Date; startEquity: number } | null> {
   const row = (await q.query<{ started_at: Date; ends_at: Date; start_equity: string }>(
-    `SELECT * FROM risk_days WHERE environment = $1 AND ends_at > $2 AND paper_account_id IS NOT DISTINCT FROM ${ACCOUNT} ORDER BY ends_at DESC LIMIT 1`, [environment, now])).rows[0];
+    `SELECT * FROM risk_days WHERE environment = $1 AND ends_at > $2 AND paper_account_id IS NOT DISTINCT FROM ${ACCOUNT} AND account_key IS NOT DISTINCT FROM ${DEMO_ACCOUNT} ORDER BY ends_at DESC LIMIT 1`, [environment, now])).rows[0];
   return row ? { startedAt: row.started_at, endsAt: row.ends_at, startEquity: Number(row.start_equity) } : null;
 }

@@ -3,6 +3,7 @@ import type { SystemSettings } from '@agent/shared';
 import { Smartphone } from 'lucide-react';
 import { useState } from 'react';
 import { AiPanel } from '../../components/ai-panel';
+import { AlertsPanel, BackupPanel, DemoPanel } from '../../components/care-panels';
 import { ExnessPanel, PaperPanel } from '../../components/paper-panels';
 import { useAgent } from '../../components/session';
 import { api, errorText } from '../../lib/api';
@@ -41,7 +42,10 @@ export default function SettingsPage() {
         {error && <p role="alert" className="border-t border-line px-4 py-3 text-down">{error}</p>}
       </fieldset>
       <ExnessPanel />
+      <DemoPanel />
       <PaperPanel />
+      <AlertsPanel />
+      <BackupPanel />
       <AiPanel />
       {!overview!.hosted && <section className="panel" aria-label="Phone">
         <h2 className="panel-title"><Smartphone aria-hidden className="size-5 text-sky" />Phone</h2>

@@ -6,7 +6,8 @@ import { useAgent, useLive } from './session';
 import { Trade } from './signal';
 import { amount, Badge, NoData, pnlTone } from './ui';
 
-export const usePositions = (state: 'open' | 'closed') => useLive<{ positions: Position[] }>(`/positions?state=${state}`, 'trades');
+export type Environment = Position['environment'];
+export const usePositions = (state: 'open' | 'closed', environment: Environment = 'PAPER') => useLive<{ positions: Position[] }>(`/positions?state=${state}&environment=${environment}`, 'trades');
 const CLOSED_BY: Record<string, string> = { STOP: 'Stop loss', BREAKEVEN: 'Stop at breakeven or better', TARGET: 'Target', MESSAGE: 'Channel message', OWNER: 'Closed by you', MARGIN: 'Account ran out of money' };
 const HEAD = '[&>th]:px-5 [&>th]:py-2.5 [&>th]:font-normal', ROW = 'border-t border-line/60 [&>td]:px-5 [&>td]:py-3 [&>td]:whitespace-nowrap';
 
@@ -22,12 +23,12 @@ function ConfirmButton({ label, sure, onConfirm }: { label: string; sure: string
   return <><button className={`btn ${step === 'idle' ? '' : 'btn-bad'}`} disabled={step === 'busy'} onClick={act} onBlur={() => step === 'sure' && setStep('idle')}>{step === 'idle' ? label : step === 'sure' ? sure : 'Please wait…'}</button>{error && <span role="alert" className="block text-xs text-down">{error}</span>}</>;
 }
 
-export function PositionTable({ state, limit = 500 }: { state: 'open' | 'closed'; limit?: number }) {
-  const { data, error } = usePositions(state);
+export function PositionTable({ state, limit = 500, environment }: { state: 'open' | 'closed'; limit?: number; environment?: Environment }) {
+  const { data, error } = usePositions(state, environment);
   const { overview, figures, user } = useAgent();
   const currency = overview!.account.currency, closed = state === 'closed';
   if (!data) return <p className="empty" role={error ? 'alert' : 'status'}>{error || 'Loading…'}</p>;
-  if (!data.positions.length) return <p className="empty">{closed ? 'No closed trades yet.' : 'No open positions.'}</p>;
+  if (!data.positions.length) return <p className="empty">{environment === 'DEMO' ? closed ? 'No closed trades on the demo account yet.' : 'Nothing is open on the demo account.' : closed ? 'No closed trades yet.' : 'No open positions.'}</p>;
   return (
     <>
       {error && <p role="alert" className="px-5 pt-3 text-down">{error}</p>}

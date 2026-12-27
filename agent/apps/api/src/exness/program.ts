@@ -3,7 +3,7 @@ import type { Config } from '../config.js';
 import { linkToken } from './link.js';
 
 const MARK = '#---- AurumDesk ----';
-const HEAD = ['@echo off', 'title AurumDesk: Exness prices', 'set "AURUM_FILE=%~f0"',
+const HEAD = ['@echo off', 'title AurumDesk: MetaTrader 5', 'set "AURUM_FILE=%~f0"',
   `powershell -NoProfile -ExecutionPolicy Bypass -Command "$t=[IO.File]::ReadAllText($env:AURUM_FILE); Invoke-Expression $t.Substring($t.LastIndexOf('${MARK}'))"`, 'pause', 'exit /b'];
 const load = (name: string) => readFile(new URL(`../../../../bridge/${name}`, import.meta.url), 'utf8');
 

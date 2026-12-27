@@ -15,6 +15,8 @@
 | Background worker shows Down | `docker compose restart worker`, then `docker compose logs --tail 50 worker`. |
 | Exness prices: the window says MetaTrader is not ready | Open MetaTrader 5 and sign in to the Exness demo account. The window tries again by itself. |
 | Exness prices: "Not connected" | Open `exness-on.bat`. If the agent moved to another address, download it again from Settings. |
+| Demo orders: "Problem" | Settings > Exness demo orders says what to do. Usually Algo Trading is off in MetaTrader 5, or the PC runs an earlier download. |
+| No alerts on an iPhone | Add the agent to the Home Screen, open it from there and turn alerts on again. |
 | No paper trades | Check that the mode is Demo auto trading and New trading is on. System logs says why a signal waits. |
 | Anything else | `docker compose logs --tail 100` in the `agent` folder. |
 

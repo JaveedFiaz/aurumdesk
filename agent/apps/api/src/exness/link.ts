@@ -6,13 +6,14 @@ import type { Bus } from '../bus.js';
 import type { Config } from '../config.js';
 import { transaction, type Db } from '../db/index.js';
 import { HttpError } from '../errors.js';
+import { tradingSchema, type DemoEngine, type TradingWanted } from '../demo/engine.js';
 import type { PaperEngine } from '../paper/engine.js';
 import type { Replays } from '../paper/replay.js';
 import { CANDLE_MS, candleLength, type CandleLength } from './candles.js';
 
 /**
  * The price link is a small program on the owner's PC (bridge/exness_prices.py) that reads prices from MetaTrader 5 and
- * delivers them here, about twice a second. The answer says what to send next. It cannot place an order, and the agent
+ * delivers them here, about twice a second. The answer says what to send next. It carries out orders on a demo account only, and the agent
  * never learns the account's number or password.
  */
 
@@ -44,6 +45,8 @@ export const deliverySchema = z.union([
     quotes: z.array(z.object({ symbol, bid: price, ask: price, t: when, open: z.boolean() })).max(100),
     ticks: z.array(z.object({ symbol, moves: z.array(z.tuple([when, price, price])).max(5000), more: z.boolean() })).max(100),
     candles: z.array(z.object({ symbol, length, list: z.array(candle).max(1000) })).max(100),
+    /** The state of the demo account for orders. Missing from the first version of the program. */
+    trading: tradingSchema.optional(),
     history: z.object({ id: z.uuid(), from: when, to: when, /** The last number is the spread. */ list: z.array(z.tuple([when, price, price, price, price, z.number().nonnegative()])).max(1500), error: z.string().max(200).nullable() }).optional(),
   }).strict(),
 ]);
@@ -56,7 +59,11 @@ export interface Wanted {
   prices: { symbol: string; after: number | null }[];
   candles: { symbol: string; length: CandleLength; count: number }[];
   history: { id: string; symbol: string; from: number; to: number } | null;
+  trading: TradingWanted;
+  /** Fetch and keep today's backup. */
+  backup: boolean;
 }
+const NOTHING: Omit<Wanted, 'catalogue'> = { prices: [], candles: [], history: null, trading: { find: [], commands: [] }, backup: false };
 
 const MARKETS: Omit<Market, 'candles' | 'exact'>[] = [
   { id: 'GOLD', name: 'Gold', instrument: 'XAUUSD' }, { id: 'BTC', name: 'Bitcoin', instrument: 'BTCUSD' }, { id: 'ETH', name: 'Ethereum', instrument: 'ETHUSD' }, { id: 'EUR', name: 'Euro', instrument: 'EURUSD' },
@@ -75,27 +82,48 @@ export class ExnessPrices {
   private heardAt = 0;
   private problem = '';
   private savedAt = 0;
+  private key: string | null = null;
+  /** Set by the app. */
+  onOtherAccount: () => Promise<void> = async () => {};
   private catalogueDone = false;
   private readonly ids = new Map<string, string>();
   private readonly held = new Map<string, Candle[]>();
   private readonly watched = new Map<CandleLength, number>();
   private replays!: Replays;
   private paper!: PaperEngine;
+  private demo!: DemoEngine;
+  private backupDue: () => Promise<boolean> = async () => false;
 
   constructor(private readonly db: Db, private readonly bus: Bus) {}
-  use(paper: PaperEngine, replays: Replays): void { this.paper = paper; this.replays = replays; }
+  use(paper: PaperEngine, replays: Replays, demo: DemoEngine, backupDue: () => Promise<boolean>): void { Object.assign(this, { paper, replays, demo, backupDue }); }
+
+  /** Says so once when the PC goes silent while it is needed. */
+  watch(): () => void {
+    let told = false;
+    const timer = setInterval(() => {
+      if (!this.heardAt || Date.now() - this.heardAt < 60_000) { told = false; return; }
+      if (told || this.problem) return;
+      told = true;
+      this.db.query<{ needed: boolean }>("SELECT mode = 'DEMO_AUTO' AS needed FROM settings").then(async ({ rows }) => {
+        if (rows[0]?.needed) await audit(this.db, this.bus, { level: 'WARN', category: 'BROKER', event: 'EXNESS_SILENT', message: 'The PC stopped sending prices. Check that it is on, and that MetaTrader 5 and the AurumDesk window are open' });
+      }).catch((e: Error) => console.error('[exness]', e.message));
+    }, 15_000);
+    timer.unref();
+    return () => clearInterval(timer);
+  }
 
   get live(): boolean { return !this.problem && Date.now() - this.heardAt < SILENT_MS; }
 
   async receive(d: Delivery): Promise<Wanted> {
     const at = new Date();
-    if ('problem' in d) { await this.report(d.problem); return { catalogue: false, prices: [], candles: [], history: null }; }
+    if ('problem' in d) { await this.report(d.problem); return { catalogue: false, ...NOTHING }; }
     // Checked here as well as in the program on the PC. A real account is refused even for reading prices.
     if (!d.account.demo) await this.refuse('MetaTrader 5 is signed in to a real account. Sign in to your Exness demo account instead.');
     if (!/exness/i.test(`${d.account.company} ${d.account.server}`)) await this.refuse(`MetaTrader 5 is signed in to ${d.account.company || 'another broker'}, not to Exness.`);
     // Another account can have other symbols and contracts.
     if (this.account && (this.account.server !== d.account.server || this.account.currency !== d.account.currency)) { this.catalogueDone = false; this.held.clear(); }
     this.account = d.account;
+    if (d.trading && d.trading.key !== this.key) await this.anotherAccount(d.trading.key);
     if (d.catalogue) { await this.store(d.catalogue, true); this.catalogueDone = true; }
     if (d.details) await this.store(d.details, false);
 
@@ -104,6 +132,7 @@ export class ExnessPrices {
     if (paper && paper !== d.account.currency) await this.refuse(`The paper account is in ${paper}, but this demo account is in ${d.account.currency}. Use a demo account in ${paper}.`);
     const known = <T extends { symbol: string }>(list: T[]) => list.filter((x) => this.ids.has(x.symbol));
     if (this.catalogueDone) {
+      if (d.trading) await this.demo.hear(d.trading);
       await this.paper.ensureAccount({ currency: d.account.currency, balance: d.account.balance, leverage: d.account.leverage });
       await this.paper.feed({
         clock: d.clock, behind: d.ticks.some((t) => t.more),
@@ -114,7 +143,16 @@ export class ExnessPrices {
     }
     this.heardAt = Date.now();
     await this.report('');
-    return this.wanted(d.clock);
+    // After the prices, so an order that was just decided goes out with this very answer.
+    const trading = this.catalogueDone && d.trading ? await this.demo.handle(d.trading, d.clock) : NOTHING.trading;
+    return { ...await this.wanted(d.clock), trading, backup: await this.backupDue() };
+  }
+
+  /** The day's figures and open trades belong to one account, so orders stop until the owner allows them for this one. */
+  private async anotherAccount(key: string): Promise<void> {
+    const { rows } = await this.db.query<{ before: string | null }>("UPDATE integrations i SET config = i.config || jsonb_build_object('key', $1::text) FROM (SELECT config->>'key' AS before FROM integrations WHERE id='EXNESS') o WHERE i.id='EXNESS' RETURNING o.before", [key]);
+    this.key = key;
+    if (rows[0]?.before && rows[0].before !== key) await this.onOtherAccount();
   }
 
   private async refuse(why: string): Promise<never> {
@@ -131,7 +169,7 @@ export class ExnessPrices {
     if (!changed && Date.now() - this.savedAt < 5000) return;
     this.savedAt = Date.now();
     const status = problem ? 'DISCONNECTED' : 'CONNECTED', detail = problem || `Prices from ${this.account!.server}`;
-    const { rows } = await this.db.query<{ before: string }>(`UPDATE integrations i SET status=$1, status_detail=$2, config=$3, updated_at=now(), last_event_at=now() FROM (SELECT id, status AS before FROM integrations WHERE id='EXNESS' FOR UPDATE) o WHERE i.id=o.id RETURNING o.before`,
+    const { rows } = await this.db.query<{ before: string }>(`UPDATE integrations i SET status=$1, status_detail=$2, config=i.config || $3::jsonb, updated_at=now(), last_event_at=now() FROM (SELECT id, status AS before FROM integrations WHERE id='EXNESS' FOR UPDATE) o WHERE i.id=o.id RETURNING o.before`,
       [status, detail, this.account ? { server: this.account.server, currency: this.account.currency, leverage: this.account.leverage, balance: this.account.balance } : {}]);
     if (rows[0]?.before !== status || changed) {
       await audit(this.db, this.bus, { level: problem ? 'WARN' : 'INFO', category: 'BROKER', event: problem ? 'EXNESS_PROBLEM' : 'EXNESS_CONNECTED', message: problem ? `Exness prices stopped. ${problem}` : `Exness prices connected: ${this.account!.server}` });
@@ -158,8 +196,8 @@ export class ExnessPrices {
 
   // ---- What to send next ------------------------------------------------
 
-  private async wanted(clock: number): Promise<Wanted> {
-    if (!this.catalogueDone) return { catalogue: true, prices: [], candles: [], history: null };
+  private async wanted(clock: number): Promise<Omit<Wanted, 'trading' | 'backup'>> {
+    if (!this.catalogueDone) return { catalogue: true, ...NOTHING };
     const names = MARKETS.map((m) => m.instrument);
     const { rows: signals } = await this.db.query<{ instrument: string; timeframe: string | null; plan: boolean }>("SELECT DISTINCT instrument, timeframe, retest AND entry_type <> 'MARKET' AND status IN ('PENDING','APPROVED') AS plan FROM signals WHERE instrument IS NOT NULL AND status IN ('PENDING','NEEDS_APPROVAL','APPROVED','EXECUTED')");
     const { rows: list } = await this.db.query<{ id: string; symbol: string; name: string | null; cursor: string | null }>(
@@ -216,6 +254,7 @@ export class ExnessPrices {
     const { rows: [n] } = await this.db.query<{ n: number }>("SELECT count(*)::int AS n FROM instruments WHERE broker = 'EXNESS' AND tradable");
     const a = this.live ? this.account : null;
     return { state: this.live ? 'LIVE' : this.problem ? 'PROBLEM' : 'OFF', detail: this.live ? `Prices from ${a!.server}` : this.problem || 'Connect your PC in Settings.',
-      server: a?.server ?? null, currency: a?.currency ?? null, leverage: a?.leverage ?? null, balance: a?.balance ?? null, instruments: n!.n };
+      server: a?.server ?? null, currency: a?.currency ?? null, leverage: a?.leverage ?? null, balance: a?.balance ?? null, instruments: n!.n,
+      demo: { problem: this.demo.problem(), equity: a && this.demo.report ? this.demo.report.equity : null } };
   }
 }

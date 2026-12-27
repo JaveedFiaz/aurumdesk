@@ -1,6 +1,6 @@
 # Project status
 
-Updated 2026-12-26. Current state: **Paper trading at Exness prices is built and tested against a stand-in for MetaTrader 5. It needs your PC with MetaTrader 5, and Telegram needs a first sign-in by you. No order is ever sent to a broker.**
+Updated 2026-12-27. Current state: **Paper trading and orders on the Exness demo account are built and tested against a stand-in for MetaTrader 5, not yet with a real one. The PC program and Telegram need you once. Demo orders are off until you turn them on. There is no way to trade real money.**
 
 | Phase | State |
 |---|---|
@@ -11,9 +11,31 @@ Updated 2026-12-26. Current state: **Paper trading at Exness prices is built and
 | 5. WhatsApp forwarding | Dropped by the owner. Signals come from Telegram |
 | 6. Risk engine | Done. Runs before every paper trade |
 | 7. Paper trading | Built. Tested with a stand-in for MetaTrader 5, not yet with real Exness prices |
-| 8. Exness demo | Reading prices and account values: built. Sending demo orders: not built, waits for Exness's written answer (see below) |
-| 9. Final dashboard | Every page works with paper trades |
-| 10. Reliability and deployment | Docker, Windows scripts, restart recovery, online hosting. No backup script and no phone alerts |
+| 8. Exness demo | Built. Tested with a stand-in, not yet with a real demo account |
+| 9. Final dashboard | Every page works with paper and demo trades |
+| 10. Reliability and deployment | Docker, Windows scripts, restart recovery, online hosting, encrypted backups, phone alerts |
+
+## Phase 8: orders on the Exness demo account
+
+The owner gave Exness's written answer on 2026-12-27: support said there are no restrictions on trading robots on MT4 and MT5. It does not mention AI or demo accounts, and is not an approval of real-money trading.
+
+| Requirement | State |
+|---|---|
+| Off by default; only the owner can turn it on; switches off when another account signs in | Done |
+| Real accounts refused by the program before every order, and by the database | Done |
+| Own risk check with the demo account's money; own daily loss figures | Done |
+| Stop and target placed with the order; partial close, breakeven and closing follow the paper trade; a stop is never moved further away | Done |
+| Each order handed over once. Without a clear answer it is looked up, never repeated | Done |
+| Results from the deals MetaTrader 5 reports; shown apart from paper trades | Done |
+
+| Check | Result |
+|---|---|
+| API, engine, rules, database, backup and alert tests; 8 tests of the PC program run inside them | 407 passed |
+| Browser test: a Telegram signal becomes a paper trade and a demo trade, both closed by hand | 1 passed |
+| Upgrade of a database from before Phase 8 | Settings kept, demo orders off |
+| Windows script in PowerShell 7 with a stand-in for Python | Worked |
+
+**Not tested:** a real MetaTrader 5 and Exness account, Windows, and an alert arriving on a real phone.
 
 ## Phase 7: paper trading
 
@@ -21,7 +43,7 @@ Steps are in [docs/EXNESS.md](docs/EXNESS.md).
 
 | Requirement | State |
 |---|---|
-| Prices, contract sizes and account values from the owner's MetaTrader 5. The program can only read, and refuses real accounts | Done |
+| Prices, contract sizes and account values from the owner's MetaTrader 5. The program refuses real accounts | Done |
 | Market, limit and stop orders; stop, targets, partial close; spread, commission, slippage, overnight cost, margin, closed markets | Done |
 | "Candle close, then retest" plans | Done |
 | Breakeven at your distances; daily loss lock cancels waiting orders | Done |
@@ -53,7 +75,7 @@ Asked for by the owner, and free: `phone-on.bat` shares the dashboard with the o
 | Encrypted, private to the owner's Tailscale account, and the agent's own sign-in on top | Done |
 | Requests from the public internet are refused, even if public sharing is switched on in Tailscale | Done |
 | Icon on the phone's home screen | Done |
-| Alerts on the phone | Not built |
+| Alerts on the phone | Done, see [docs/CARE.md](docs/CARE.md) |
 
 **Tested:** the script in PowerShell 7 with stand-ins for Tailscale and Docker (15 situations), and the dashboard on an emulated iPhone over HTTPS with the headers that Tailscale's source code shows it sends. **Not tested:** real Tailscale, a real phone, and Windows.
 
@@ -75,7 +97,7 @@ Runs before every order: everything below.
 | Only prices and instruments from Exness | Done. Any other source is refused |
 | The database itself refuses an order without its own passed check, with a larger size, or while trading is off | Done |
 | Every check is stored with all its figures and cannot be changed | Done |
-| Cancel waiting orders at the daily lock, manage open trades, compare the live account | Done for paper trades. The live account comparison needs Phase 8 |
+| Cancel waiting orders at the daily lock, manage open trades, compare the live account | Done |
 
 **Smallest balance for 0.01 lots at 0.25% risk:** about 3,600 dollars for gold with a stop of 9, and about 1,400 for Bitcoin with a stop of 350. This uses the usual contracts (100 ounces, 1 bitcoin). The Bitcoin contract is not confirmed for Exness. Real trades use the account's own values.
 
@@ -104,7 +126,8 @@ Style chosen by the owner from a video of a futuristic animated terminal. Everyt
 - **The owner wants Exness prices everywhere.** These charts show OANDA and Binance until the PC is connected, and then change over to Exness.
 - Chart prices are for viewing only. The risk engine refuses any price that is not from Exness.
 - The PC contacts TradingView and Binance for prices. Neither receives signals or account data.
-- Trades running on Exness will be drawn on the live candles once Exness is connected (Phase 8).
+- An open trade is a long or short box with entry, targets, stop and live result. The trade on the demo account is shown instead of its paper twin.
+- Buy and sell areas mark where the price turned before. They are only drawn; the agent does not trade them.
 
 | Check | Result |
 |---|---|
@@ -227,7 +250,6 @@ Plans of this kind always need approval first and are never marked "Clear".
 - Signals are compared with the market price and with what Exness offers just before a trade, not when they arrive.
 - Paper trading stands still while MetaTrader 5 or the PC program is closed. Prices missed in between are checked afterwards, as far as MetaTrader still has them.
 - No password reset or extra-user screen yet.
-- No backup script yet (Phase 10).
 - AI models are not chosen. Run `check-pc.bat` and share the result before Phase 4.
 
 ## Needed from the owner
@@ -238,6 +260,6 @@ Plans of this kind always need approval first and are never marked "Clear".
 | Finishing Phase 3 | Sign in under Signal sources with your own Telegram account and choose the signal chat. Steps are in docs/TELEGRAM.md |
 | Phase 4 | Permission from the channel owner to process the stream, or recordings you are allowed to use |
 | Paper trading | MetaTrader 5 on your PC, signed in by you to a demo account, and `exness-on.bat` from Settings. The agent never needs the password |
-| Phase 8 | Exness's written answer on whether your account can use the Trading API, whether demo accounts can, and whether AI-assisted automation is allowed |
+| Phase 8 | Algo Trading switched on in MetaTrader 5, the program downloaded again, and "Turn on demo orders" in Settings |
 
 Exness API access is unconfirmed. Secondary sources conflict, and one says it is limited to certain countries.

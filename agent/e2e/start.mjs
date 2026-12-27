@@ -24,7 +24,7 @@ const env = {
 mkdirSync('test-results', { recursive: true });
 const PRICES = 'test-results/prices.json';
 rmSync(PRICES, { force: true });
-const bridge = spawn('python3', ['bridge/exness_prices.py'], { stdio: 'inherit', env: { ...process.env, PYTHONPATH: 'e2e/fake-mt5', PYTHONDONTWRITEBYTECODE: '1', FAKE_MT5_PRICES: PRICES, AURUM_URL: 'http://127.0.0.1:4100', AURUM_TOKEN: createHmac('sha256', Buffer.alloc(32, 7)).update('exness-price-link').digest('hex') } });
+const bridge = spawn('python3', ['bridge/exness_prices.py'], { stdio: 'inherit', env: { ...process.env, PYTHONPATH: 'e2e/fake-mt5', PYTHONDONTWRITEBYTECODE: '1', FAKE_MT5_PRICES: PRICES, AURUM_BACKUPS: 'test-results/backups', AURUM_URL: 'http://127.0.0.1:4100', AURUM_TOKEN: createHmac('sha256', Buffer.alloc(32, 7)).update('exness-price-link').digest('hex') } });
 const children = ['server', 'worker'].map((n) => spawn(process.execPath, [`apps/api/dist/${n}.js`], { env, stdio: 'inherit' }));
 const stop = () => { children.forEach((c) => c.kill()); bridge.kill(); telegram.close(); market.close(); };
 process.on('SIGTERM', stop);

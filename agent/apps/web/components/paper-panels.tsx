@@ -20,7 +20,7 @@ export function ExnessPanel() {
           {x?.state === 'PROBLEM' && <p role="alert" className="text-down">{x.detail}</p>}
           <p className="text-dim">Prices come from MetaTrader 5 on your Windows PC. Paper trading runs while they arrive.</p>
           <ol className="list-decimal space-y-1 pl-5"><li>On the PC, install MetaTrader 5 from Exness and sign in to your <strong>demo</strong> account there.</li><li>Open this page on the PC and download the file below.</li><li>Open the file and leave its window open.</li></ol>
-          <p className="text-dim">The file only reads prices. It cannot place orders, and your Exness password stays in MetaTrader. It holds a private key for this agent, so do not share it.</p>
+          <p className="text-dim">The file sends prices, carries out the agent&rsquo;s orders on a demo account if you allow it below, and keeps backups. It stops at a real account, and your Exness password stays in MetaTrader. It holds a private key for this agent, so do not share it.</p>
         </>}
         {user.role === 'OWNER' && <a className={`btn ${x?.state === 'LIVE' ? '' : 'btn-primary'}`} href="/api/exness/program" download><Download aria-hidden className="size-4" />Download for Windows</a>}
       </div>

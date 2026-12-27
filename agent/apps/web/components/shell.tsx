@@ -65,7 +65,7 @@ function Navigation({ onLeave }: { onLeave?: () => void }) {
       <nav aria-label="Pages" className="flex flex-1 flex-col gap-1 px-3">
         {PAGES.map(({ href, label, icon: Icon }) => (
           <Link key={href} href={href} onClick={onLeave} aria-current={path === href ? 'page' : undefined}
-            className="flex min-h-11 items-center gap-3 rounded-md px-3 font-medium text-dim transition-colors hover:bg-white/5 hover:text-ink border-l-2 border-transparent aria-[current]:border-up aria-[current]:bg-up/14 aria-[current]:text-up">
+            className="flex min-h-11 items-center gap-3 rounded-xl border border-transparent px-3 font-medium text-dim transition duration-300 ease-soft hover:translate-x-0.5 hover:bg-white/6 hover:text-ink active:scale-97 aria-[current]:border-up/30 aria-[current]:bg-linear-to-b aria-[current]:from-up/22 aria-[current]:to-up/8 aria-[current]:text-up aria-[current]:shadow-[inset_0_1px_1px_#ffffff33,0_6px_18px_-10px_#3ee6ff]">
             <Icon aria-hidden className="size-5 shrink-0" /><span className="flex-1">{label}</span>
             {href === '/approvals/' && !!overview?.openApprovals && <span className="badge bg-warn text-ground">{overview.openApprovals}</span>}
           </Link>
@@ -117,7 +117,7 @@ function TopBar() {
 }
 
 const Chip = ({ href, label, state: [text, tone], title, className }: { href: string; label: string; state: [string, Tone]; title: string; className: string }) => (
-  <Link href={href} title={title} className={`${className} min-h-11 items-center gap-2.5 rounded-full border border-line bg-raised/50 px-4 transition-colors hover:border-dim/60`}>
+  <Link href={href} title={title} className={`${className} min-h-11 items-center gap-2.5 rounded-full border border-white/12 bg-linear-to-b from-white/12 to-white/4 px-4 shadow-[inset_0_1px_1px_#ffffff40] transition duration-300 ease-soft hover:border-white/30 active:scale-95`}>
     <Dot tone={tone} /><span className="text-xs leading-tight font-semibold whitespace-nowrap">{label}<span className="block font-normal text-dim">{text}</span></span>
   </Link>
 );
@@ -180,8 +180,8 @@ function Controls() {
 function Toggle({ label, on, disabled, onChange }: { label: string; on?: boolean; disabled: boolean; onChange: (v: boolean) => void }) {
   return (
     <button role="switch" aria-checked={!!on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)} className="flex min-h-11 items-center gap-2.5 text-left leading-tight font-medium disabled:opacity-60 max-sm:gap-2 max-sm:text-xs">
-      <span className={`h-7 w-12 shrink-0 rounded-full p-0.5 transition-colors duration-200 ${on ? 'bg-[#1597ad]' : 'bg-[#3b4c57]'}`}>
-        <span className={`block size-6 rounded-full bg-white shadow transition-transform duration-200 ease-soft ${on ? 'translate-x-5' : ''}`} />
+      <span className={`h-7 w-12 shrink-0 rounded-full p-0.5 shadow-[inset_0_2px_5px_#0007,inset_0_-1px_0_#ffffff2e] transition duration-300 ${on ? 'bg-[#1597ad] shadow-up/40' : 'bg-[#3b4c57]'}`}>
+        <span className={`block size-6 rounded-full bg-linear-to-b from-white to-[#d5e6ec] shadow-[0_2px_6px_#0008] transition-transform duration-500 ease-spring ${on ? 'translate-x-5' : ''}`} />
       </span>
       {label}
     </button>

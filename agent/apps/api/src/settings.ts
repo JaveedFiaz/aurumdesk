@@ -10,12 +10,14 @@ interface Row {
   new_trading_enabled: boolean;
   emergency_stop: boolean;
   daily_lock_until: Date | null;
+  demo_orders: boolean;
   risk: unknown;
   updated_at: Date;
 }
 
 const toSettings = (r: Row): SystemSettings => ({
   mode: r.mode,
+  demoOrders: r.demo_orders,
   controls: {
     monitoringEnabled: r.monitoring_enabled,
     newTradingEnabled: r.new_trading_enabled,
@@ -43,10 +45,10 @@ export class SettingsService {
       const current = toSettings(rows[0]!);
       const result = fn(current);
       if (!result) return { settings: current };
-      const { mode, controls: c, risk } = result.next;
+      const { mode, controls: c, risk, demoOrders } = result.next;
       const updated = await tx.query<Row>(
-        `UPDATE settings SET mode=$1, monitoring_enabled=$2, new_trading_enabled=$3, emergency_stop=$4, risk=$5, daily_lock_until=$6, updated_at=now() RETURNING *`,
-        [mode, c.monitoringEnabled, c.newTradingEnabled, c.emergencyStop, risk, c.dailyLockUntil],
+        `UPDATE settings SET mode=$1, monitoring_enabled=$2, new_trading_enabled=$3, emergency_stop=$4, risk=$5, daily_lock_until=$6, demo_orders=$7, updated_at=now() RETURNING *`,
+        [mode, c.monitoringEnabled, c.newTradingEnabled, c.emergencyStop, risk, c.dailyLockUntil, demoOrders],
       );
       return { settings: toSettings(updated.rows[0]!), log: await writeAudit(tx, result.audit) };
     });
@@ -65,6 +67,14 @@ export class SettingsService {
         next: { ...s, mode, controls: { ...s.controls, newTradingEnabled: false } },
         audit: { category: 'SETTINGS', event: 'MODE_CHANGED', message: `Trading mode changed from ${s.mode} to ${mode}`, actorId, data: { from: s.mode, to: mode } },
       };
+    });
+  }
+
+  /** Off stops new orders only. Trades that are open on the demo account are still looked after. */
+  setDemoOrders(on: boolean, actorId: string | null) {
+    return this.change((s) => s.demoOrders === on ? null : {
+      next: { ...s, demoOrders: on },
+      audit: { level: 'WARN', category: 'SETTINGS', event: on ? 'DEMO_ORDERS_ON' : 'DEMO_ORDERS_OFF', message: on ? 'New trades are now also placed on the Exness demo account' : 'New trades are no longer placed on the Exness demo account', actorId },
     });
   }
 

@@ -5,13 +5,17 @@ import fastifyStatic from '@fastify/static';
 import websocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { ZodError } from 'zod';
+import { Alerts, type Send } from './alerts.js';
 import { audit } from './audit.js';
 import { Auth, COOKIE } from './auth.js';
+import { Backups } from './backup.js';
 import type { Bus } from './bus.js';
 import type { Config } from './config.js';
+import { DemoEngine } from './demo/engine.js';
 import { isConnectionError, type Db } from './db/index.js';
 import { HttpError } from './errors.js';
 import { authRoutes } from './routes/auth.js';
+import { BACKUP_PATH, careRoutes } from './routes/care.js';
 import { realtimeRoutes } from './routes/realtime.js';
 import { signalRoutes } from './routes/signals.js';
 import { sourceRoutes } from './routes/sources.js';
@@ -28,9 +32,9 @@ import { SignalEngine } from './signals/engine.js';
 import type { OpenAccount } from './telegram/account.js';
 import { inlineScriptHashes } from './web.js';
 
-export interface AppDeps { config: Config; db: Db; bus: Bus; logger?: boolean; wake?: () => void; aiBaseUrl?: string; openAccount?: OpenAccount }
+export interface AppDeps { config: Config; db: Db; bus: Bus; logger?: boolean; wake?: () => void; aiBaseUrl?: string; openAccount?: OpenAccount; /** For tests. */ push?: Send; restart?: () => void }
 
-export async function buildApp({ config, db, bus, logger = false, wake = () => {}, aiBaseUrl, openAccount }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({ config, db, bus, logger = false, wake = () => {}, aiBaseUrl, openAccount, push, restart = () => {} }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({ logger: logger && { level: 'warn', redact: ['req.headers.cookie', 'req.headers.authorization'] }, bodyLimit: 256 * 1024 });
   const auth = new Auth(db, config);
   app.decorateRequest('user', null);
@@ -88,7 +92,7 @@ export async function buildApp({ config, db, bus, logger = false, wake = () => {
     // The agent is never public, whatever address such a request claims to be for.
     if (req.headers['tailscale-funnel-request'] !== undefined) throw new HttpError(403, 'The agent cannot be opened from the public internet.');
     if (phone && req.headers.host === phone && !req.headers['tailscale-user-login']) throw new HttpError(403, 'Only your own devices can open the agent.');
-    if (req.url === LINK_PATH) {
+    if (req.url === LINK_PATH || req.url === BACKUP_PATH) {
       // The price link is a program on this PC, not a browser: it has a token, and never an Origin or the phone's address.
       if (req.headers.origin !== undefined || req.headers.host === phone || !isLinkToken(req.headers.authorization, config)) throw new HttpError(401, 'This address is only for the Exness price link.');
       return;
@@ -106,11 +110,16 @@ export async function buildApp({ config, db, bus, logger = false, wake = () => {
   authRoutes(app, auth);
   const engine = new SignalEngine(db, bus);
   const settings = new SettingsService(db, bus), exness = new ExnessPrices(db, bus), replays = new Replays(db, bus);
+  const risk = new RiskEngine(db, settings), demo = new DemoEngine(db, bus, risk), backups = new Backups(db), alerts = new Alerts(db, bus, config, push);
   // Paper trading runs here, where the prices arrive. No prices, no trading.
-  const paper = new PaperEngine(db, bus, engine, new RiskEngine(db, settings), (symbol, length) => exness.candles(symbol, length));
-  exness.use(paper, replays);
+  const paper = new PaperEngine(db, bus, engine, risk, (symbol, length) => exness.candles(symbol, length), demo);
+  exness.use(paper, replays, demo, () => backups.wanted());
+  exness.onOtherAccount = async () => { await settings.setDemoOrders(false, null); };
+  const stops = [alerts.start(), exness.watch()];
+  app.addHook('onClose', async () => stops.forEach((stop) => stop()));
+  careRoutes(app, { config, db, bus, alerts, backups, restart });
   systemRoutes(app, { phoneUrl: config.PHONE_URL ?? null, hosted: !!config.PUBLIC_URL, engine, market: new MarketFeed(config.MARKET_DATA_URL), exness, db, bus, settings });
-  tradingRoutes(app, { config, db, paper, exness, replays });
+  tradingRoutes(app, { config, db, bus, paper, demo, exness, replays, settings });
   signalRoutes(app, { config, db, bus, engine, wake, aiBaseUrl });
   sourceRoutes(app, { config, db, bus });
   telegramAccountRoutes(app, { config, db, bus, openAccount });

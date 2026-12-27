@@ -20,7 +20,7 @@ const bus = new Bus(config.REDIS_URL);
 const signals = new Queue('signals', { connection: { url: config.REDIS_URL, enableOfflineQueue: false, maxRetriesPerRequest: 1 }, defaultJobOptions: { removeOnComplete: true, removeOnFail: 50 } });
 signals.on('error', () => {});
 const wake = () => { signals.add('drain', {}).catch(() => {}); };
-const app = await buildApp({ config, db, bus, logger: true, wake });
+const app = await buildApp({ config, db, bus, logger: true, wake, restart: () => process.kill(process.pid, 'SIGTERM') });
 await app.listen({ host: config.HOST, port: config.PORT });
 console.log(`Agent API listening on http://${config.HOST}:${config.PORT}${config.WEB_DIR ? '' : ' (dashboard not built)'}`);
 await audit(db, bus, { category: 'SYSTEM', event: 'SERVICE_STARTED', message: 'API service started' });

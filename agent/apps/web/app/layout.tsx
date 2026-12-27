@@ -13,7 +13,7 @@ export const viewport: Viewport = { themeColor: '#04080b' };
 export default function Layout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body><SessionProvider><Shell>{children}</Shell></SessionProvider></body>
+      <body><div className="aurora" aria-hidden /><SessionProvider><Shell>{children}</Shell></SessionProvider></body>
     </html>
   );
 }

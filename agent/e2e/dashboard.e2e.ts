@@ -310,6 +310,15 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   await paper.getByRole('button', { name: 'Save costs' }).click();
   await expect(paper.getByText('Costs saved.')).toBeVisible();
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/settings-linked.png`, fullPage: true });
+  // Orders on the demo account: a stand-in here, never a broker.
+  const demoPanel = page.getByRole('region', { name: 'Exness demo orders' });
+  await demoPanel.getByRole('button', { name: 'Turn on demo orders' }).click();
+  await expect(demoPanel.getByText('Demo account equity: $10,000.00')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Backups' }).getByText('saved on your PC')).toBeVisible({ timeout: 20_000 });
+  expect((await (await page.request.get('/api/backup/file')).body()).subarray(0, 8).toString()).toBe('AURUMBK1');
+  const alerts = page.getByRole('region', { name: 'Phone alerts' });
+  await expect(alerts.getByRole('button', { name: 'Turn on for this device' })).toBeEnabled();
+  expect(await page.evaluate(async () => { await navigator.serviceWorker.register('/sw.js'); return !!(await navigator.serviceWorker.ready).active; })).toBe(true);
   await page.getByRole('radio', { name: /Demo auto trading/ }).click();
   await expect(page.getByRole('radio', { name: /Demo auto trading/ })).toBeChecked();
   await page.getByRole('switch', { name: 'New trading' }).click();
@@ -320,6 +329,10 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   await expect(trade).toContainText('4311', { timeout: 20_000 });
   price(4323.5);
   await expect(trade).toContainText('+$7.00');
+  // The same trade on the demo account, with the result MetaTrader reports.
+  const twin = page.getByRole('region', { name: 'Exness demo positions' }).getByRole('row', { name: /XAUUSD/ });
+  await expect(twin).toContainText('4311', { timeout: 10_000 });
+  await expect(twin).toContainText('+$7.00');
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/positions-live.png` });
   await page.getByRole('link', { name: 'Overview' }).click();
   await expect(page.getByRole('region', { name: 'Live candles' }).getByText('Live from your Exness demo account.')).toBeVisible();
@@ -330,6 +343,10 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   await expect.poll(() => candles.locator('canvas').evaluate((c: HTMLCanvasElement) => new Set(new Uint32Array(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data.buffer)).size)).toBeGreaterThan(20);
   if (process.env.SHOTS) { await page.waitForTimeout(1500); await page.screenshot({ path: `${process.env.SHOTS}/candles-exness.png` }); }
   await expect(page.getByRole('region', { name: 'Account', exact: true })).toContainText('$10,007.00');
+  // An open trade does not make the page wider than a phone.
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 900 });
   if (process.env.SHOTS) { await page.getByRole('region', { name: 'Markets' }).getByRole('button', { name: 'Gold' }).click(); await page.waitForTimeout(3000); await page.screenshot({ path: `${process.env.SHOTS}/overview-exness.png`, fullPage: true }); await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(1500); await page.screenshot({ path: `${process.env.SHOTS}/phone-exness.png`, fullPage: true }); await page.setViewportSize({ width: 1440, height: 900 }); }
   price(4329);
   await page.getByRole('link', { name: 'Positions', exact: true }).click();
@@ -338,9 +355,11 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   await trade.getByRole('button', { name: 'Close' }).click();
   await trade.getByRole('button', { name: 'Close now?' }).click();
   await expect(page.getByText('No open positions.')).toBeVisible();
+  await expect(page.getByText('Nothing is open on the demo account.')).toBeVisible({ timeout: 25_000 });
   await page.getByRole('link', { name: 'Trade history' }).click();
-  await expect(page.getByRole('row', { name: /XAUUSD/ })).toContainText('Closed by you');
-  await expect(page.getByRole('row', { name: /XAUUSD/ })).toContainText('+$18.00');
+  await expect(page.getByRole('region', { name: 'Exness demo history' }).getByRole('row', { name: /XAUUSD/ })).toContainText('+$18.00');
+  await expect(page.getByRole('row', { name: /XAUUSD/ }).first()).toContainText('Closed by you');
+  await expect(page.getByRole('row', { name: /XAUUSD/ }).first()).toContainText('+$18.00');
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/history-paper.png`, fullPage: true });
 
   // A second window sees the emergency stop without reloading.

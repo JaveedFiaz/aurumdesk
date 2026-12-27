@@ -15,7 +15,9 @@ export class StandInLink {
   account: object = { ...DEMO };
   catalogue = [item('XAUUSDm'), item('BTCUSDm', { contractSize: 1, tickValue: 0.01 }), item('EURUSDm', { contractSize: 100_000, tickSize: 0.00001, digits: 5 })];
   open = true;
-  wanted: Wanted = { catalogue: true, prices: [], candles: [], history: null };
+  wanted: Wanted = { catalogue: true, prices: [], candles: [], history: null, trading: { find: [], commands: [] }, backup: false };
+  /** The state of the demo account. Null: the first version of the program, which had none. */
+  trading: (() => object) | null = null;
   candles: Record<string, [number, number, number, number, number, number][]> = {};
   bars: [number, number, number, number, number, number][] = [];
   private prices: Record<string, { bid: number; ask: number; t: number }> = {};
@@ -37,7 +39,7 @@ export class StandInLink {
   delivery(o: { more?: number } = {}) {
     const w = this.wanted;
     return {
-      account: this.account, clock: CLOCK, ...(w.catalogue && { catalogue: this.catalogue }),
+      account: this.account, clock: CLOCK, ...(this.trading && { trading: this.trading() }), ...(w.catalogue && { catalogue: this.catalogue }),
       quotes: w.prices.filter((p) => this.prices[p.symbol]).map((p) => ({ symbol: p.symbol, ...this.prices[p.symbol]!, open: this.open })),
       ticks: w.prices.filter((p) => p.after !== null).map((p) => {
         const all = (this.moves[p.symbol] ?? []).filter((m) => m[0] > p.after!);

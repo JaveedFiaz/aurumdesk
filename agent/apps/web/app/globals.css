@@ -16,6 +16,7 @@
   --font-sans: 'Space Grotesk Variable', 'Segoe UI', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, Consolas, monospace;
   --ease-soft: cubic-bezier(.2, .8, .2, 1);
+  --ease-spring: linear(0, .3 8%, .78 18%, 1.05 28%, 1.09 34%, 1.03 46%, .99 58%, 1);
 }
 
 @layer base {
@@ -23,8 +24,16 @@
   body {
     @apply text-ink font-sans text-sm antialiased;
     min-height: 100dvh;
-    background: radial-gradient(60rem 36rem at 70% -12%, #0d3a4a80, transparent), var(--color-ground);
-    background-attachment: fixed;
+    background: var(--color-ground);
+  }
+  /* Slow light behind the glass. Only moved, never repainted, so phones stay cool. */
+  /* Text that is hidden for the eye stays inside its scrolling table, or the page itself becomes wider. */
+  .overflow-x-auto { position: relative; }
+  .aurora { position: fixed; inset: 0; z-index: -1; overflow: hidden; contain: strict; pointer-events: none; }
+  .aurora::before {
+    content: ''; position: absolute; inset: -30vmax;
+    background: radial-gradient(38vmax 26vmax at 68% 30%, #0e5a7199, transparent 70%), radial-gradient(34vmax 26vmax at 30% 62%, #3b2a7a66, transparent 70%), radial-gradient(26vmax 20vmax at 74% 76%, #0b5f5f55, transparent 70%);
+    animation: drift 48s ease-in-out infinite alternate;
   }
   button:not(:disabled) { cursor: pointer; }
   input[type='radio'] { accent-color: var(--color-blue); }
@@ -36,32 +45,52 @@
   .page-title { @apply text-2xl font-bold tracking-tight; }
 
   .panel {
-    @apply rounded-xl border border-line;
-    background: linear-gradient(180deg, #0c151b, var(--color-panel) 9rem);
+    @apply rounded-2xl border border-white/8;
+    background: linear-gradient(180deg, #14232ccc, #0a1217d9 9rem);
+    box-shadow: inset 0 1px 0 #ffffff14, 0 18px 40px -28px #000;
   }
   .panel-title { @apply flex min-h-12 items-center gap-x-2.5 gap-y-1 border-b border-line px-4 py-2 text-base font-semibold; }
 
+  /* Glass: light on the upper edge, a tint that shows what lies behind, a sheen that passes on hover and a springy press. */
   .btn {
-    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-white/10 bg-raised px-4.5 font-semibold whitespace-nowrap disabled:opacity-50 pointer-coarse:min-h-11;
-    box-shadow: inset 0 1px 0 #ffffff1f, 0 4px 12px -6px #000;
-    transition: transform .2s var(--ease-soft), filter .2s, box-shadow .2s;
+    --tint: #ffffff1a; --tint-low: #ffffff0a; --edge: #ffffff2e; --glow: #000000b3;
+    @apply relative isolate inline-flex min-h-10 items-center justify-center gap-2 overflow-hidden rounded-full border px-4.5 font-semibold whitespace-nowrap disabled:opacity-50 pointer-coarse:min-h-11;
+    border-color: var(--edge);
+    background: linear-gradient(180deg, var(--tint), var(--tint-low));
+    backdrop-filter: blur(14px) saturate(1.6);
+    box-shadow: inset 0 1px 1px #ffffff59, inset 0 -6px 12px -8px #ffffff33, 0 8px 20px -10px var(--glow);
+    transition: transform .55s var(--ease-spring), filter .25s, box-shadow .25s, border-color .25s;
   }
-  .btn:not(:disabled):hover { filter: brightness(1.15); }
-  .btn:not(:disabled):active { transform: scale(.97); }
-  .btn-primary { background: linear-gradient(180deg, #6bedff, #2bd3ee); color: #04080b; box-shadow: 0 0 20px -6px #3ee6ff; }
-  .btn-good { background: linear-gradient(180deg, #6bedff, #2bd3ee); color: #04080b; box-shadow: 0 0 20px -6px #3ee6ff; }
-  .btn-bad { background: linear-gradient(180deg, #d32f3f, #b31f30); }
-  .btn-stop { background: linear-gradient(180deg, #e0283c, #bd142a); box-shadow: inset 0 1px 0 #ffffff33, 0 0 22px -4px #ff2d45aa; }
+  .btn::before { content: ''; position: absolute; inset: 1px 6px 52%; z-index: -1; border-radius: 999px; background: linear-gradient(180deg, #ffffff40, #ffffff05); pointer-events: none; }
+  .btn::after { content: ''; position: absolute; inset: 0; z-index: -1; transform: translateX(-120%) skewX(-18deg); background: linear-gradient(90deg, transparent, #ffffff66, transparent); pointer-events: none; }
+  .btn:not(:disabled):active { transform: scale(.93); transition-duration: .12s; }
+  @media (hover: hover) {
+    .btn:not(:disabled):hover { transform: translateY(-1px) scale(1.025); filter: brightness(1.12); box-shadow: inset 0 1px 1px #ffffff80, inset 0 -6px 12px -8px #ffffff4d, 0 12px 26px -10px var(--glow); }
+    .btn:not(:disabled):hover::after { transform: translateX(120%) skewX(-18deg); transition: transform .8s var(--ease-soft); }
+    .btn:not(:disabled):active { transform: scale(.95); }
+  }
+  .btn-primary, .btn-good { --tint: #8cf2ff; --tint-low: #2ccbe6; --edge: #c8f9ff99; --glow: #3ee6ffb3; color: #04141a; }
+  .btn-bad { --tint: #d8344a; --tint-low: #a91b2d; --edge: #ffb3bb66; --glow: #ff3b52a6; }
+  .btn-stop { --tint: #e02c41; --tint-low: #b01327; --edge: #ffc2c880; --glow: #ff2d45; animation: breathe 3.2s ease-in-out infinite; }
 
-  .icon-btn { @apply grid size-10 shrink-0 place-items-center rounded-full border border-line bg-raised/60 text-dim transition-colors hover:text-ink aria-pressed:border-transparent aria-pressed:bg-blue aria-pressed:text-ground pointer-coarse:size-11; }
+  .icon-btn {
+    @apply grid size-10 shrink-0 place-items-center rounded-full border border-white/15 text-dim hover:text-ink aria-pressed:border-transparent aria-pressed:bg-blue aria-pressed:text-ground pointer-coarse:size-11;
+    background: linear-gradient(180deg, #ffffff1c, #ffffff08); box-shadow: inset 0 1px 1px #ffffff47; transition: transform .55s var(--ease-spring), color .2s;
+  }
+  .icon-btn[aria-pressed='true'] { background: linear-gradient(180deg, #8cf2ff, #2ccbe6); }
+  .icon-btn:active { transform: scale(.88); transition-duration: .12s; }
   .field { @apply min-h-10 w-full rounded-xl border border-line bg-ground/70 px-3 text-ink transition-colors hover:border-dim/60 aria-invalid:border-down pointer-coarse:min-h-11 pointer-coarse:text-base; } /* iPhones zoom in on fields with smaller text. */
 
   /* A row of choices with one selected. */
-  .segments { @apply flex w-fit max-w-full gap-1 overflow-x-auto rounded-full border border-line bg-ground/60 p-1; }
-  .segments > button { @apply min-h-8 shrink-0 rounded-full px-2.5 font-medium text-dim transition-colors hover:text-ink aria-pressed:bg-blue aria-pressed:text-ground pointer-coarse:min-h-10; }
+  .segments { @apply flex w-fit max-w-full gap-1 overflow-x-auto rounded-full border border-white/12 p-1; background: #ffffff0d; box-shadow: inset 0 2px 6px #0006, inset 0 -1px 0 #ffffff14; }
+  .segments > button { @apply min-h-8 shrink-0 rounded-full px-2.5 font-medium text-dim hover:text-ink aria-pressed:text-ground pointer-coarse:min-h-10; transition: transform .55s var(--ease-spring), color .2s, background .3s; }
+  .segments > button[aria-pressed='true'] { background: linear-gradient(180deg, #a5f5ff, #37d4ee); box-shadow: inset 0 1px 1px #fff9, 0 4px 14px -4px #3ee6ff99; }
+  .segments > button:active { transform: scale(.9); transition-duration: .12s; }
 
   .badge { @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap; }
-  .glass { background: #060c10d9; backdrop-filter: blur(18px) saturate(1.4); }
+  .glass { background: linear-gradient(180deg, #12202899, #060c10bf); backdrop-filter: blur(22px) saturate(1.7); box-shadow: inset 0 1px 0 #ffffff14; }
+  main > * { animation: rise .6s var(--ease-soft) backwards; }
+  main > :nth-child(3) { animation-delay: .06s; } main > :nth-child(4) { animation-delay: .12s; } main > :nth-child(5) { animation-delay: .18s; } main > :nth-child(n+6) { animation-delay: .24s; }
   .readouts > * { box-shadow: 1px 0 0 var(--color-line), 0 1px 0 var(--color-line); }
   .readouts { overflow: hidden; }
   .grid-lines { background-image: linear-gradient(#ffffff06 1px, transparent 1px), linear-gradient(90deg, #ffffff06 1px, transparent 1px); background-size: 48px 48px; }
@@ -70,6 +99,9 @@
   .empty { @apply px-5 py-8 text-center text-dim; }
 }
 
+@keyframes drift { from { transform: translate3d(-4%, -3%, 0) rotate(0deg); } to { transform: translate3d(5%, 4%, 0) rotate(14deg); } }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+@keyframes breathe { 50% { box-shadow: inset 0 1px 1px #ffffff80, 0 0 30px -4px #ff2d45; } }
 @keyframes flash { from { filter: brightness(1.9); transform: scale(.97); } }
 @keyframes arrive { from { opacity: 0; transform: translateY(-14px); background: #3ee6ff40; } }
 

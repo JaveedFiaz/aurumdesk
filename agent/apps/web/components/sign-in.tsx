@@ -5,13 +5,26 @@ import { api, errorText } from '../lib/api';
 
 export function SignIn({ needsSetup, onDone }: { needsSetup: boolean; onDone: (u: SessionUser) => void }) {
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false), [restored, setRestored] = useState(false);
   // The setup link carries a one-time code after "#", which browsers never send along with the address.
   const [code, setCode] = useState<string>();
   useEffect(() => {
     const found = new URLSearchParams(location.hash.slice(1)).get('setup');
     if (found) { setCode(found); history.replaceState(null, '', location.pathname); }
   }, []);
+
+  async function restore(file: File | undefined) {
+    if (!file) return;
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch('/api/backup/restore', { method: 'POST', headers: { 'content-type': 'application/octet-stream', ...(code && { 'x-setup-code': code }) }, body: file });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error ?? 'The backup could not be loaded.');
+      setRestored(true);
+    } catch (err) { setError(errorText(err)); }
+    setBusy(false);
+  }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -28,6 +41,7 @@ export function SignIn({ needsSetup, onDone }: { needsSetup: boolean; onDone: (u
     }
   }
 
+  if (restored) return <main className="grid min-h-dvh place-items-center p-6"><div className="panel max-w-md p-7"><h1 className="text-2xl font-bold">Your backup is back</h1><p className="mt-2 text-dim">The agent restarts now. In about a minute, sign in with your old name and password. New trading stays off until you turn it on.</p><button className="btn btn-primary mt-5" onClick={() => location.reload()}>Go to sign in</button></div></main>;
   return (
     <main className="grid min-h-dvh place-items-center p-6">
       <form onSubmit={submit} className="panel w-full max-w-md p-7 sm:p-9">
@@ -49,6 +63,7 @@ export function SignIn({ needsSetup, onDone }: { needsSetup: boolean; onDone: (u
         )}
         <p role="alert" className="mt-4 min-h-5 text-down">{error}</p>
         <button className="btn btn-primary mt-2 min-h-11 w-full" disabled={busy}>{busy ? 'Please wait…' : needsSetup ? 'Create account' : 'Sign in'}</button>
+        {needsSetup && <label className="mt-6 block border-t border-line pt-5 text-dim">Or load a backup of an earlier agent. It needs the same encryption key.<input type="file" accept=".backup" className="field mt-2 py-2" disabled={busy} onChange={(e) => void restore(e.target.files?.[0])} /></label>}
       </form>
     </main>
   );

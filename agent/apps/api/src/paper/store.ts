@@ -41,7 +41,7 @@ export async function paperFigures(q: Queryable): Promise<Figures> {
   return { account: { environment: 'PAPER', currency: a.currency, balance: money(balance), equity, freeMargin: money(equity - usedMargin), dailyPnl: day ? money(equity - Number(day.n)) : null }, positions, usedMargin };
 }
 
-export async function listPositions(q: Queryable, state: 'open' | 'closed'): Promise<Position[]> {
+export async function listPositions(q: Queryable, state: 'open' | 'closed', environment: 'PAPER' | 'DEMO' = 'PAPER'): Promise<Position[]> {
   const { rows } = await q.query<Position>(
     `SELECT p.id, p.environment, i.symbol, coalesce(i.name, i.symbol) AS name, p.direction, p.volume_opened::float8 AS "volumeOpened", p.volume_open::float8 AS "volumeOpen",
             p.entry_price::float8 AS "entryPrice", p.stop_loss::float8 AS "stopLoss",
@@ -49,9 +49,9 @@ export async function listPositions(q: Queryable, state: 'open' | 'closed'): Pro
             p.realized_pnl::float8 AS "realizedPnl", NULL AS price, NULL AS "openPnl", p.opened_at AS "openedAt", p.closed_at AS "closedAt",
             (SELECT d.reason FROM deals d WHERE d.position_id = p.id AND d.kind = 'CLOSE' LIMIT 1) AS "closeReason", coalesce(e.raw->>'channel', s.source) AS source
      FROM positions p JOIN instruments i ON i.id = p.instrument_id LEFT JOIN orders o ON o.id = p.order_id LEFT JOIN signals s ON s.id = p.signal_id LEFT JOIN source_events e ON e.id = s.source_event_id
-     WHERE p.environment = 'PAPER' AND (p.closed_at IS NULL) = $1 AND p.paper_account_id IS NOT DISTINCT FROM ${CURRENT}
-     ORDER BY coalesce(p.closed_at, p.opened_at) DESC, p.id LIMIT 500`, [state === 'open']);
-  if (state === 'closed') return rows;
+     WHERE p.environment = $2 AND (p.closed_at IS NULL) = $1 AND ($2 = 'DEMO' OR p.paper_account_id IS NOT DISTINCT FROM ${CURRENT})
+     ORDER BY coalesce(p.closed_at, p.opened_at) DESC, p.id LIMIT 500`, [state === 'open', environment]);
+  if (state === 'closed' || environment === 'DEMO') return rows;
   const { positions } = await paperFigures(q);
   return rows.map((p) => ({ ...p, ...positions[p.id] }));
 }

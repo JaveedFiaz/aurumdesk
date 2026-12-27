@@ -50,12 +50,13 @@ describe('database', () => {
       `INSERT INTO orders (execution_key, environment, instrument_id, direction, type, volume, stop_loss, status)
        VALUES ($1,$2,$3,'BUY','MARKET',0.01,$4,'CREATED')`, [key, env, rows[0].id, stop]);
     await expect(order('a', 'LIVE', 4315)).rejects.toThrow(/check constraint/);
-    await expect(order('a', 'DEMO', null)).rejects.toThrow(/null value/);
-    await order('a', 'DEMO', 4315);
-    await expect(order('a', 'DEMO', 4315)).rejects.toThrow(/duplicate key/);
+    await expect(order('a', 'PAPER', null)).rejects.toThrow(/null value/);
+    await order('a', 'PAPER', 4315);
+    await expect(order('a', 'PAPER', 4315)).rejects.toThrow(/duplicate key/);
+    await expect(order('d', 'DEMO', 4315)).rejects.toThrow(/switched off/);
     await expect(db.query('DELETE FROM orders')).rejects.toThrow(/not allowed/);
     await db.query('ALTER TABLE orders ENABLE TRIGGER orders_guard');
-    await expect(order('b', 'DEMO', 4315)).rejects.toThrow(/New trading is not allowed/);
+    await expect(order('b', 'PAPER', 4315)).rejects.toThrow(/New trading is not allowed/);
   });
 
   it('cannot be put in live mode or trade during an emergency stop', async () => {

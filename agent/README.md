@@ -1,9 +1,10 @@
 # AurumDesk Agent
 
 A trading agent that reads signals from Telegram, checks them against fixed risk rules, and trades them on a
-**paper account only**, at the prices of your Exness demo account. It has no path to real money.
+**paper account**, at the prices of your Exness demo account, and on that demo account itself if you turn it on. It has no path to real money.
 
-- [Exness prices and paper trading](docs/EXNESS.md)
+- [Exness prices, paper trading and demo orders](docs/EXNESS.md)
+- [Backups and phone alerts](docs/CARE.md)
 - [Telegram](docs/TELEGRAM.md)
 - [One link for every device](docs/ONLINE.md), or [private phone access to your PC](docs/PHONE.md)
 - [What is finished, tested and missing](PROJECT_STATUS.md)

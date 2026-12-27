@@ -4,6 +4,7 @@ import type { Bus } from '../bus.js';
 import { transaction, type Db, type Queryable } from '../db/index.js';
 import { HttpError } from '../errors.js';
 import { candleLength, closedBeyond, type CandleLength } from '../exness/candles.js';
+import type { DemoEngine } from '../demo/engine.js';
 import type { RiskEngine } from '../risk/engine.js';
 import { getSettings } from '../settings.js';
 import { lockSignals, type SignalEngine } from '../signals/engine.js';
@@ -25,7 +26,7 @@ export interface Feed {
 
 interface Spec { instrumentId: string; symbol: string; contract: Rules['contract']; swap: SwapTerms | null }
 interface Open extends Spec { id: string; signalId: string | null; orderId: string | null; trade: Trade; swap_: number; night: number; since: number }
-interface Waiting extends Spec { id: string; signalId: string; name: string; direction: Side; type: 'LIMIT' | 'STOP'; price: number; stop: number; targets: number[]; volume: number; riskCheckId: string }
+interface Waiting extends Spec { id: string; signalId: string; name: string; direction: Side; type: 'LIMIT' | 'STOP'; price: number; stop: number; targets: number[]; volume: number; riskCheckId: string; version: number }
 
 const SPEC = 'i.id AS instrument_id, i.symbol, coalesce(i.name, i.symbol) AS name, i.tick_size, i.tick_value, i.min_lot, i.max_lot, i.lot_step, i.specification';
 type SpecRow = { instrument_id: string; symbol: string; name: string; tick_size: string; tick_value: string; min_lot: string; max_lot: string | null; lot_step: string; specification: { swap?: SwapTerms } };
@@ -53,6 +54,7 @@ export class PaperEngine {
     private readonly db: Db, private readonly bus: Bus, private readonly signals: SignalEngine, private readonly risk: RiskEngine,
     /** Candles for a conditional plan, or null while they are not loaded. */
     private readonly candles: (symbol: string, length: CandleLength) => Candle[] | null,
+    private readonly demo: DemoEngine,
   ) {}
 
   /** Deliveries are handled one after another. */
@@ -88,7 +90,8 @@ export class PaperEngine {
       this.figuresAt = now.getTime();
       const { account: a, positions } = await paperFigures(this.db);
       await this.risk.observe('PAPER', a.equity!, now);
-      if (out.busy) this.bus.publish({ type: 'figures', payload: { account: a, positions } });
+      const demo = await this.demo.figures();
+      if (out.busy || Object.keys(demo).length) this.bus.publish({ type: 'figures', payload: { account: a, positions: { ...positions, ...demo } } });
     }
     await this.enter(now, f);
   }
@@ -121,7 +124,7 @@ export class PaperEngine {
         await tx.query("UPDATE orders SET status='CANCELLED', error=$2, updated_at=now() WHERE id=$1", [r.id, why]);
         logs.push({ category: 'EXECUTION', event: 'PAPER_ORDER_CANCELLED', message: `Paper: waiting order to ${r.direction.toLowerCase()} ${r.name} cancelled. ${why}`, data: { orderId: r.id, signalId: r.signal_id } });
         changed = true;
-      } else waiting.push({ ...toSpec(r), id: r.id, signalId: r.signal_id, name: r.name, direction: r.direction, type: r.type, price: Number(r.price), stop: Number(r.stop_loss), targets: r.targets, volume: Number(r.volume), riskCheckId: r.risk_check_id });
+      } else waiting.push({ ...toSpec(r), id: r.id, signalId: r.signal_id, name: r.name, direction: r.direction, type: r.type, price: Number(r.price), stop: Number(r.stop_loss), targets: r.targets, volume: Number(r.volume), riskCheckId: r.risk_check_id, version: r.signal_version });
     }
 
     const cursors = new Map((await tx.query<{ id: string; cursor: string }>('SELECT instrument_id AS id, cursor FROM quotes')).rows.map((r) => [r.id, Number(r.cursor)]));
@@ -146,7 +149,9 @@ export class PaperEngine {
           continue;
         }
         await tx.query("UPDATE orders SET status='FILLED', updated_at=now() WHERE id=$1", [w.id]);
-        trades.push(await this.open(tx, w, w.id, price, at, account, logs));
+        // Missed price moves are for the simulation only. A real order needs the price of this moment.
+        const q = f.quotes.find((y) => y.instrumentId === w.instrumentId), current = !f.behind && !!q && Date.now() - tick.t < 10_000;
+        trades.push(await this.open(tx, w, w.id, price, at, account, logs, current ? q : null));
       }
     }
     for (const [id, cursor] of cursors) if (f.ticks.some((t) => t.instrumentId === id)) await tx.query('UPDATE quotes SET cursor=$2 WHERE instrument_id=$1', [id, cursor]);
@@ -183,7 +188,8 @@ export class PaperEngine {
     }));
   }
 
-  private async open(tx: Queryable, o: Omit<Waiting, 'id' | 'type' | 'price' | 'riskCheckId'>, orderId: string, price: number, at: Date, account: PaperAccount, logs: AuditInput[]): Promise<Open> {
+  private async open(tx: Queryable, o: Omit<Waiting, 'id' | 'type' | 'price' | 'riskCheckId'>, orderId: string, price: number, at: Date, account: PaperAccount, logs: AuditInput[], quote: Feed['quotes'][number] | null): Promise<Open> {
+    await this.demo.follow(tx, { ...o, quote: quote && { bid: quote.bid, ask: quote.ask, at: quote.at, open: quote.open } }, logs);
     const night = nextNight(at.getTime()), commission = -money((account.costs.commissionPerLot / 2) * o.volume);
     const { rows: [p] } = await tx.query<{ id: string }>(
       `INSERT INTO positions (environment, order_id, signal_id, instrument_id, direction, volume_opened, volume_open, entry_price, stop_loss, take_profit, realized_pnl, opened_at, paper_account_id, swap_at)
@@ -302,12 +308,12 @@ export class PaperEngine {
         }
       } else {
         const type = retest ? 'LIMIT' : s.entryType!, n = (await tx.query<{ n: number }>("SELECT count(*)::int AS n FROM orders WHERE signal_id = $1 AND environment = 'PAPER'", [s.id])).rows[0]!.n;
-        const o = { ...i, signalId: s.id, name: s.instrument!, direction: s.direction!, volume: check.volume!, stop: check.stop!, targets: nearestFirst(s.takeProfit, s.direction!) };
+        const o = { ...i, signalId: s.id, version: s.version, name: s.instrument!, direction: s.direction!, volume: check.volume!, stop: check.stop!, targets: nearestFirst(s.takeProfit, s.direction!) };
         const { rows: [order] } = await tx.query<{ id: string }>(
           `INSERT INTO orders (execution_key, environment, signal_id, signal_version, risk_check_id, instrument_id, direction, type, volume, price, stop_loss, take_profit, targets, status, paper_account_id)
            VALUES ($1,'PAPER',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
           [`paper:${s.id}:${n}`, s.id, s.version, check.id, i.instrumentId, o.direction, type, o.volume, check.entry, o.stop, o.targets[0], o.targets, type === 'MARKET' ? 'FILLED' : 'PENDING', account.id]);
-        if (type === 'MARKET') await this.open(tx, o, order!.id, openAtMarket(o.direction, tick, rules), new Date(tick.t), account, logs);
+        if (type === 'MARKET') await this.open(tx, o, order!.id, openAtMarket(o.direction, tick, rules), new Date(tick.t), account, logs, q);
         else logs.push({ category: 'EXECUTION', event: 'PAPER_ORDER_PLACED', message: `Paper: waiting order to ${o.direction.toLowerCase()} ${o.volume} lots of ${o.name} at ${check.entry}, stop ${o.stop}${retest ? '. A candle closed beyond the entry, now the price must come back to it' : ''}`, data: { orderId: order!.id, signalId: s.id } });
       }
       const written = [];

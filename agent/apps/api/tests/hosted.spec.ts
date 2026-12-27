@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { client, KEY, OWNER, startApp, TEST_DB, TEST_REDIS, testConfig } from './helpers.js';
@@ -47,10 +49,16 @@ describe('on a hosting service', () => {
     const deliver = await ctx.app.inject({ method: 'POST', url: '/api/exness/prices', headers: { host: web.host, authorization: `Bearer ${token}` }, payload: { problem: 'test' } });
     expect(deliver.statusCode).toBe(200);
   });
-  it('has no way to trade, sign in or name the account in that program', async () => {
+  it('trades in that program on a demo account only, and never signs in or names the account', async () => {
     const { priceProgram } = await import('../src/exness/program.js');
     const text = await priceProgram(testConfig());
-    expect(text).not.toMatch(/order_|positions_|mt5\.login|\.login\b|password=/);
+    expect(text).not.toMatch(/mt5\.login|password=/);
+    expect(text.match(/mt5\.order_send/g)).toHaveLength(1);
+    expect(text.match(/a\.trade_mode != mt5\.ACCOUNT_TRADE_MODE_DEMO/g)).toHaveLength(2);
+    // The number is used once, for the fingerprint.
+    expect(text.match(/\.login\b/g)).toHaveLength(1);
+    // The program's own tests, against the stand-in for MetaTrader 5.
+    execFileSync('python3', ['-B', fileURLToPath(new URL('../../../bridge/test_exness.py', import.meta.url))], { stdio: 'pipe' });
     expect(text).toContain("http://127.0.0.1:4000");
   });
 });

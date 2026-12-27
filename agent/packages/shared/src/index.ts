@@ -3,6 +3,7 @@ import { z } from 'zod';
 export * from './paper.js';
 export * from './risk.js';
 export * from './signals.js';
+export * from './zones.js';
 
 /** Modes the running system can be in. LIVE is deliberately not a member. */
 export const TRADING_MODES = ['MONITORING', 'DEMO_AUTO'] as const;
@@ -97,6 +98,8 @@ export interface Controls {
 
 export interface SystemSettings {
   mode: TradingMode;
+  /** Paper trades are also placed on the owner's Exness demo account. */
+  demoOrders: boolean;
   controls: Controls;
   risk: RiskConfig;
   updatedAt: string;

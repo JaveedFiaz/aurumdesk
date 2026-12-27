@@ -64,6 +64,8 @@ export interface ExnessLink {
   leverage: number | null;
   balance: number | null;
   instruments: number;
+  /** `problem`: why orders cannot be placed on the demo account now, or null. */
+  demo: { problem: string | null; equity: number | null };
 }
 
 export interface ReplayStep { at: string; text: string }

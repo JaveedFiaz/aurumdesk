@@ -1,5 +1,5 @@
 'use client';
-import type { Approval, MarketInterval, Signal } from '@agent/shared';
+import type { Approval, MarketInterval, Position, Signal } from '@agent/shared';
 import { ArrowRight, Check, CircleAlert, X } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -25,7 +25,7 @@ export default function OverviewPage() {
   const { markets, source, error } = useMarkets(interval);
   const { data, error: signalError } = useLive<{ signals: Signal[] }>('/signals?limit=7');
   const signals = data?.signals ?? null;
-  const open = usePositions('open').data?.positions, closed = usePositions('closed').data?.positions;
+  const open = usePositions('open').data?.positions, closed = usePositions('closed').data?.positions, demoOpen = usePositions('open', 'DEMO').data?.positions, demoClosed = usePositions('closed', 'DEMO').data?.positions;
   const market = markets?.find((m) => m.id === marketId) ?? markets?.[0] ?? null;
 
   // The wheel steps through the latest decisions. A new signal, or a click, comes first.
@@ -40,7 +40,11 @@ export default function OverviewPage() {
   }, [playing, signals, shown?.id, newest]);
 
   const mine = useMemo(() => (signals ?? []).filter((s) => s.direction && s.instrument === market?.instrument), [signals, market?.instrument]);
-  const ours = useMemo(() => [...(open ?? []), ...(closed ?? [])].filter((p) => p.name === market?.instrument), [open, closed, market?.instrument]);
+  const ours = useMemo(() => {
+    const here = (list?: Position[]) => (list ?? []).filter((p) => p.name === market?.instrument), real = [...here(demoOpen), ...here(demoClosed)];
+    // The trade on the Exness demo account and its paper twin would lie on top of each other.
+    return settings.demoOrders || here(demoOpen).length ? [...real, ...here(open).filter((p) => !real.some((r) => r.direction === p.direction && !r.closedAt))] : [...here(open), ...here(closed)];
+  }, [open, closed, demoOpen, demoClosed, settings.demoOrders, market?.instrument]);
   const none = a.environment === null ? 'No account connected' : a.environment === 'PAPER' ? 'Paper account' : 'Exness demo account';
   const money = (n: number | null, sign = false) => (n === null ? <NoData /> : <Count value={n} format={(v) => amount(v, a.currency, sign)} />);
   return (

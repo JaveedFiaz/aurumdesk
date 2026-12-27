@@ -9,7 +9,7 @@ Telegram / YouTube                       (Phases 3-4)
   deterministic validation + risk engine (Phases 2, 6)
         |-- unclear --> approval centre
         v
-  paper engine at Exness prices          (Phase 7; demo orders would be Phase 8)
+  paper engine at Exness prices          (Phase 7), copied to the Exness demo account when turned on (Phase 8)
 
 Browser <--HTTP + WebSocket--> API --> PostgreSQL (source of truth)
                                 |----> Redis (queue + live events) <--> worker
@@ -43,7 +43,7 @@ Browser <--HTTP + WebSocket--> API --> PostgreSQL (source of truth)
 
 ## Exness prices and paper trades
 
-- **`bridge/exness_prices.py`** runs on the owner's PC, reads MetaTrader 5 and posts to `POST /api/exness/prices`. It has its own token, derived from `ENCRYPTION_KEY`, which opens nothing else. It contains no trading function.
+- **`bridge/exness_prices.py`** runs on the owner's PC, reads MetaTrader 5 and posts to `POST /api/exness/prices`. It has its own token, derived from `ENCRYPTION_KEY`, which opens nothing else. It checks for a demo account at every step.
 - **`apps/api/src/paper`**: `sim.ts` is the whole simulation as pure functions. `engine.ts` applies each delivery in one transaction together with `quotes.cursor`, so every price counts exactly once, also after a crash. `replay.ts` runs the same simulation on past candles.
 
 ## Prices on the dashboard
@@ -55,5 +55,8 @@ With the PC connected, candles come from Exness. Until then there are two source
 
 The wheel and the live candles are drawn on canvas in `apps/web/components/terminal`. The 12 checks are the reason codes of the signal engine; the dashboard decides nothing itself.
 - **Risk engine** (`apps/api/src/risk/`): `gate.ts` holds every rule as one pure function. `engine.ts` gathers the figures, records the check and handles the daily loss lock. Call `observe()` with each new equity figure, and `check()` in the same transaction that inserts the order.
+- **`apps/api/src/demo/engine.ts`** copies paper trades to the demo account. The paper trade is the plan, the demo trade follows it. Each has its own risk check, a number of its own in MetaTrader 5 (`magic`) and a unique execution key. An order is marked as sent before it is handed over, is handed over once, and is afterwards only looked up, never repeated. The program refuses it on a real account, when late, or when the price moved. `guard_demo_order` refuses demo orders in the database while they are switched off.
+- **`apps/api/src/alerts.ts`, `backup.ts`**: web push to known push services only, and AES-256-GCM backups that load only into an empty agent.
+- **`packages/shared/src/zones.ts`** finds the buy and sell areas drawn on the chart. No trading code uses it.
 - **The `guard_order` trigger** repeats the most important rules in the database: an order needs its own passed check, at most a minute old, for an Exness instrument, while new trading is on.
 - **`packages/shared/src/risk.ts`** has the stop and size calculation. The API and the dashboard use the same code.
