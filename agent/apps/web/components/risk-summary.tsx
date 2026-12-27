@@ -5,7 +5,8 @@ import { Badge } from './ui';
 /** The limits in force and what is known to be used of them. */
 export function RiskSummary() {
   const { settings: { risk, controls }, trades } = useAgent().overview!;
-  const rows = [['Risk per trade', `${risk.riskPerTradePct}%`], ['Daily loss limit', `${risk.maxDailyLossPct}%`], ['Combined open risk', `${risk.maxCombinedRiskPct}%`], ['Open trades', `${trades.openPositions} of ${risk.maxOpenTrades}`],
+  const lots = Object.entries(risk.fixedLots);
+  const rows = [...lots.map(([k, v]) => [`${k} size`, `${v} lots`]), [lots.length ? 'Risk per trade, other markets' : 'Risk per trade', `${risk.riskPerTradePct}%`], ['Daily loss limit', `${risk.maxDailyLossPct}%`], ['Combined open risk', `${risk.maxCombinedRiskPct}%`], ['Open trades', `${trades.openPositions} of ${risk.maxOpenTrades}`],
     ...Object.entries(risk.stopDistances).slice(0, 4).map(([k, v]) => [`${k} stop`, risk.breakevenDistances[k] ? `${v}, breakeven at +${risk.breakevenDistances[k]}` : `${v} from entry`])];
   return (
     <div className="p-5">

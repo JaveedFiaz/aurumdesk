@@ -42,6 +42,8 @@ export const riskConfigSchema = z
     stopDistances: distances,
     /** Profit, as a price distance from the entry, at which the stop moves to the entry. */
     breakevenDistances: distances,
+    /** The owner's trade size for an instrument, in lots. It replaces `riskPerTradePct`. All other limits still apply. */
+    fixedLots: distances.refine((o) => Object.values(o).every((v) => v <= 10), 'At most 10 lots').default({}),
     /** How far the price may have moved past the entry of a "buy now" signal, as a percentage of the stop distance. */
     maxEntryDriftPctOfStop: pct(100),
     /** Market value of all trades together, as a multiple of equity. */
@@ -80,6 +82,7 @@ export const DEFAULT_RISK: RiskConfig = {
   maxCombinedRiskPct: 0.5,
   stopDistances: { XAUUSD: 9, BTCUSD: 350 },
   breakevenDistances: { XAUUSD: 10, BTCUSD: 500 },
+  fixedLots: {},
   maxSpreadPctOfStop: 20,
   maxEntryDriftPctOfStop: 25,
   maxLeverage: 10,

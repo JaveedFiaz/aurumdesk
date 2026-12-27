@@ -18,6 +18,9 @@ export function entryPrice(s: Pick<SignalLevels, 'direction' | 'entryType' | 'en
   return (s.direction === 'BUY') !== (s.entryType === 'STOP') ? s.entryMax : s.entryMin;
 }
 
+/** The size the owner fixed for this instrument, or null. */
+export const fixedLots = (instrument: string | null, lots: Record<string, number>): number | null => (instrument && Object.hasOwn(lots, instrument) ? lots[instrument]! : null);
+
 export interface StopPlan {
   /** Distance from the entry, or null when neither a rule nor prices give one. */
   distance: number | null;

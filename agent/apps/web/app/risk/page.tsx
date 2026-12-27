@@ -1,14 +1,14 @@
 'use client';
-import { sizePosition, USUAL_CONTRACTS, type RiskConfig, type SystemSettings } from '@agent/shared';
+import { fixedLots, sizePosition, USUAL_CONTRACTS, type RiskConfig, type SystemSettings } from '@agent/shared';
 import { Calculator, LockKeyhole, Plus, ShieldCheck, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { RiskSummary } from '../../components/risk-summary';
 import { useAgent } from '../../components/session';
 import { api, ApiError, errorText, time } from '../../lib/api';
 
-type NumberKey = Exclude<keyof RiskConfig, 'telegramRetest' | 'blockedInstruments' | 'stopDistances' | 'breakevenDistances'>;
+type NumberKey = Exclude<keyof RiskConfig, 'telegramRetest' | 'blockedInstruments' | 'stopDistances' | 'breakevenDistances' | 'fixedLots'>;
 const FIELDS: { key: NumberKey; label: string; unit: string; help: string; max: number; step: number; min?: number }[] = [
-  { key: 'riskPerTradePct', label: 'Risk per trade', unit: '% of equity', help: 'The most one trade can lose at its stop.', max: 2, step: 0.01 },
+  { key: 'riskPerTradePct', label: 'Risk per trade', unit: '% of equity', help: 'The most one trade can lose at its stop. Not used for markets with your own size in lots.', max: 2, step: 0.01 },
   { key: 'maxDailyLossPct', label: 'Daily loss limit', unit: '% of equity', help: 'New trading locks at this loss, until you unlock it the next day.', max: 10, step: 0.01 },
   { key: 'maxOpenTrades', label: 'Open trades', unit: 'trades', help: 'The most positions open at once.', max: 20, step: 1 },
   { key: 'maxCombinedRiskPct', label: 'Combined open risk', unit: '% of equity', help: 'Total loss if every open trade hits its stop.', max: 10, step: 0.01 },
@@ -36,6 +36,7 @@ export default function RiskPage() {
       ...Object.fromEntries(FIELDS.map(({ key }) => [key, Number(f.get(key))])),
       stopDistances: Object.fromEntries(f.getAll('stopMarket').map((m, i) => [String(m).trim().toUpperCase(), Number(f.getAll('stopDistance')[i])] as const).filter(([m]) => m)),
       breakevenDistances: Object.fromEntries(f.getAll('stopMarket').map((m, i) => [String(m).trim().toUpperCase(), Number(f.getAll('breakeven')[i])] as const).filter(([m, v]) => m && v)),
+      fixedLots: Object.fromEntries(f.getAll('stopMarket').map((m, i) => [String(m).trim().toUpperCase(), Number(f.getAll('lots')[i])] as const).filter(([m, v]) => m && v)),
       telegramRetest: f.get('telegramRetest') === 'on',
       blockedInstruments: String(f.get('blockedInstruments')).split(/[\s,]+/).filter(Boolean),
     };
@@ -63,7 +64,7 @@ export default function RiskPage() {
         <div className="divide-y divide-line/60">
           <label className="flex items-start gap-3 px-5 py-4"><input type="checkbox" name="telegramRetest" defaultChecked={risk.telegramRetest} disabled={readOnly} className="mt-1 size-5 shrink-0 accent-sky" />
             <span><span className="font-medium">Telegram plans wait for the retest</span><span className="block text-dim">The price has to reach the area, a candle has to close back out of it, and the price has to return. Then the trade starts. A message that says “now” starts at once.</span></span></label>
-          <StopDistances risk={risk} readOnly={readOnly} issue={issues.stopDistances ?? issues.breakevenDistances} />
+          <StopDistances risk={risk} readOnly={readOnly} issue={issues.stopDistances ?? issues.breakevenDistances ?? issues.fixedLots} />
           {FIELDS.map((x) => (
             <Row key={x.key} id={x.key} label={x.label} help={x.help} issue={issues[x.key]}>
               <input id={x.key} name={x.key} type="number" inputMode="decimal" min={x.min ?? x.step} max={x.max} step={x.step} required readOnly={readOnly}
@@ -104,26 +105,27 @@ function Row({ id, label, help, issue, children }: { id: string; label: string; 
 }
 
 function StopDistances({ risk, readOnly, issue }: { risk: RiskConfig; readOnly: boolean; issue?: string }) {
-  const [rows, setRows] = useState(() => [...new Set([...Object.keys(risk.stopDistances), ...Object.keys(risk.breakevenDistances)])]
-    .map((market, id) => ({ id, market, stop: String(risk.stopDistances[market] ?? ''), breakeven: String(risk.breakevenDistances[market] ?? '') })));
-  const columns = 'grid grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_2.75rem] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_9rem_9rem_2.75rem]';
+  const [rows, setRows] = useState(() => [...new Set([...Object.keys(risk.stopDistances), ...Object.keys(risk.breakevenDistances), ...Object.keys(risk.fixedLots)])]
+    .map((market, id) => ({ id, market, stop: String(risk.stopDistances[market] ?? ''), breakeven: String(risk.breakevenDistances[market] ?? ''), lots: String(risk.fixedLots[market] ?? '') })));
+  const columns = 'grid grid-cols-3 items-end gap-2 sm:grid-cols-[minmax(0,1fr)_7.5rem_7.5rem_7.5rem_2.75rem]';
   return (
     <fieldset className="space-y-3 px-5 py-4" disabled={readOnly}>
       <div>
-        <legend className="float-left w-full font-medium">Stop and breakeven</legend>
-        <p className={issue ? 'text-down' : 'text-dim'}>{issue ?? 'Both are price distances from the entry. Your stop replaces the one in the signal. When a trade is in profit by the breakeven distance, its stop moves to the entry. Leave breakeven empty to keep the stop where it is. Markets not listed here ask you every time.'}</p>
+        <legend className="float-left w-full font-medium">Stop, breakeven and size</legend>
+        <p className={issue ? 'text-down' : 'text-dim'}>{issue ?? 'Stop and breakeven are price distances from the entry. Your stop replaces the one in the signal. When a trade is in profit by the breakeven distance, its stop moves to the entry. Leave breakeven empty to keep the stop where it is. Size is in lots and always the same; leave it empty to use the risk per trade. Markets not listed here ask you every time.'}</p>
       </div>
       <div className="space-y-2">
-        <div aria-hidden className={`${columns} text-xs text-dim`}><span>Market</span><span className="text-right">Stop</span><span className="text-right">Breakeven</span></div>
+        <div aria-hidden className={`${columns} text-xs text-dim max-sm:hidden!`}><span>Market</span><span className="text-right">Stop</span><span className="text-right">Breakeven</span><span className="text-right">Lots</span></div>
         {rows.map((r) => (
           <div key={r.id} className={columns}>
-            <input name="stopMarket" aria-label="Market" defaultValue={r.market} placeholder="XAGUSD" pattern="[A-Za-z0-9._#\-]{2,32}" title="A symbol such as XAGUSD" required spellCheck={false} className="field uppercase" />
-            <input name="stopDistance" aria-label={`Stop distance${r.market && ` for ${r.market}`}`} type="number" inputMode="decimal" step="any" min="0.00001" required defaultValue={r.stop} className="field text-right tabular-nums" />
-            <input name="breakeven" aria-label={`Breakeven${r.market && ` for ${r.market}`}`} type="number" inputMode="decimal" step="any" min="0.00001" defaultValue={r.breakeven} className="field text-right tabular-nums" />
-            {!readOnly && <button type="button" className="icon-btn" aria-label={`Remove ${r.market || 'this market'}`} onClick={() => setRows(rows.filter((x) => x !== r))}><X aria-hidden className="size-4" /></button>}
+            <input name="stopMarket" aria-label="Market" defaultValue={r.market} placeholder="XAGUSD" pattern="[A-Za-z0-9._#\-]{2,32}" title="A symbol such as XAGUSD" required spellCheck={false} className="field uppercase max-sm:order-1 max-sm:col-span-2" />
+            <label className="max-sm:order-3"><span className="text-xs text-dim sm:hidden">Stop</span><input name="stopDistance" aria-label={`Stop distance${r.market && ` for ${r.market}`}`} type="number" inputMode="decimal" step="any" min="0.00001" required defaultValue={r.stop} className="field text-right tabular-nums" /></label>
+            <label className="max-sm:order-3"><span className="text-xs text-dim sm:hidden">Breakeven</span><input name="breakeven" aria-label={`Breakeven${r.market && ` for ${r.market}`}`} type="number" inputMode="decimal" step="any" min="0.00001" defaultValue={r.breakeven} className="field text-right tabular-nums" /></label>
+            <label className="max-sm:order-3"><span className="text-xs text-dim sm:hidden">Lots</span><input name="lots" aria-label={`Lots${r.market && ` for ${r.market}`}`} type="number" inputMode="decimal" step="any" min="0.00001" max="10" defaultValue={r.lots} className="field text-right tabular-nums" /></label>
+            {!readOnly && <button type="button" className="icon-btn max-sm:order-2 max-sm:justify-self-end" aria-label={`Remove ${r.market || 'this market'}`} onClick={() => setRows(rows.filter((x) => x !== r))}><X aria-hidden className="size-4" /></button>}
           </div>
         ))}
-        {!readOnly && <button type="button" className="btn" onClick={() => setRows([...rows, { id: Math.max(-1, ...rows.map((r) => r.id)) + 1, market: '', stop: '', breakeven: '' }])}><Plus aria-hidden className="size-4" />Add a market</button>}
+        {!readOnly && <button type="button" className="btn" onClick={() => setRows([...rows, { id: Math.max(-1, ...rows.map((r) => r.id)) + 1, market: '', stop: '', breakeven: '', lots: '' }])}><Plus aria-hidden className="size-4" />Add a market</button>}
       </div>
     </fieldset>
   );
@@ -151,9 +153,11 @@ function SizeCalculator({ risk }: { risk: RiskConfig }) {
   const market = markets.includes(picked) ? picked : markets[0];
   if (!market) return null;
   const spec = USUAL_CONTRACTS[market]!, distance = risk.stopDistances[market]!, equity = Number(balance);
-  const allowed = (equity * risk.riskPerTradePct) / 100;
-  const size = sizePosition({ budget: allowed, distance, spec });
-  const needed = Math.ceil((size.smallestRisk / risk.riskPerTradePct) * 100);
+  const lots = fixedLots(market, risk.fixedLots), limit = lots === null ? risk.riskPerTradePct : Math.min(risk.maxCombinedRiskPct, risk.maxDailyLossPct);
+  const allowed = (equity * limit) / 100, least = lots ?? spec.minLot;
+  const loss = (sizePosition({ budget: 0, distance, spec }).smallestRisk / spec.minLot) * least;
+  const size = lots === null ? sizePosition({ budget: allowed, distance, spec }) : { volume: loss <= allowed + 1e-9 ? lots : 0, risk: loss };
+  const needed = Math.ceil((loss / limit) * 100);
   return (
     <section className="panel" aria-label="Position size">
       <h2 className="panel-title"><Calculator aria-hidden className="size-5 text-sky" />Position size</h2>
@@ -161,9 +165,9 @@ function SizeCalculator({ risk }: { risk: RiskConfig }) {
         <label className="block">Account balance (USD)<input className="field mt-1 tabular-nums" type="number" inputMode="decimal" min="0" value={balance} onChange={(e) => setBalance(e.target.value)} /></label>
         <label className="block">Market<select className="field mt-1" value={market} onChange={(e) => setPicked(e.target.value)}>{markets.map((m) => <option key={m}>{m}</option>)}</select></label>
         <dl className="space-y-2 tabular-nums" aria-live="polite">
-          {[['Your stop', `${distance} from entry`], [`Allowed loss (${risk.riskPerTradePct}%)`, equity > 0 ? `$${allowed.toFixed(2)}` : '–'], ['Position', size.volume ? `${size.volume} lots` : 'No trade'], ['Loss at the stop', size.volume ? `$${size.risk.toFixed(2)}` : '–']].map(([k, v]) => <div key={k} className="flex justify-between gap-4"><dt className="text-dim">{k}</dt><dd className="font-semibold">{v}</dd></div>)}
+          {[['Your stop', `${distance} from entry`], [`Allowed loss (${limit}%)`, equity > 0 ? `$${allowed.toFixed(2)}` : '–'], ['Position', size.volume ? `${size.volume} lots` : 'No trade'], ['Loss at the stop', size.volume ? `$${size.risk.toFixed(2)}` : '–']].map(([k, v]) => <div key={k} className="flex justify-between gap-4"><dt className="text-dim">{k}</dt><dd className="font-semibold">{v}</dd></div>)}
         </dl>
-        {equity > 0 && !size.volume && <p className="text-warn">The smallest trade, {spec.minLot} lots, would lose ${size.smallestRisk.toFixed(2)}. That needs a balance of at least ${needed.toLocaleString('en-US')} at {risk.riskPerTradePct}% risk.</p>}
+        {equity > 0 && !size.volume && <p className="text-warn">{lots === null ? 'The smallest trade' : 'Your size'}, {least} lots, would lose ${loss.toFixed(2)}. That needs a balance of at least ${needed.toLocaleString('en-US')} at {limit}% risk.</p>}
         <p className="text-xs text-dim">Uses your saved limits and the usual contract ({spec.size}), without commission. Real trades use the values of your Exness account.</p>
       </div>
     </section>

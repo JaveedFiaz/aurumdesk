@@ -1,5 +1,5 @@
 'use client';
-import { stopPlan, type Approval, type Signal, type SignalEdit } from '@agent/shared';
+import { fixedLots, stopPlan, type Approval, type Signal, type SignalEdit } from '@agent/shared';
 import { useState } from 'react';
 import { useAgent, useLive } from '../../components/session';
 import { entryText, eventText, Picture, Quote, Reasons, SOURCE_LABEL, StopText, Trade } from '../../components/signal';
@@ -89,7 +89,7 @@ function Card({ a, reload }: { a: Approval; reload: () => Promise<void> }) {
       {s && !form && (
         <dl className="mt-4 flex flex-wrap gap-x-8 gap-y-2 tabular-nums">
           {[['Entry', entryText(s)], ['Stop', <StopText key="stop" s={s} />], ['Target', s.takeProfit.join(', ') || 'none'], ['Reading certainty', `${Math.round(s.confidence * 100)}%`]].map(([k, v]) => <div key={String(k)}><dt className="text-dim">{k}</dt><dd>{v}</dd></div>)}
-          <div><dt className="text-dim">Risk</dt><dd>at most {overview!.settings.risk.riskPerTradePct}% of equity</dd></div>
+          <div><dt className="text-dim">Size</dt><dd>{fixedLots(s.instrument, overview!.settings.risk.fixedLots) !== null ? `${fixedLots(s.instrument, overview!.settings.risk.fixedLots)} lots` : `at most ${overview!.settings.risk.riskPerTradePct}% of equity at risk`}</dd></div>
         </dl>
       )}
       {form && (

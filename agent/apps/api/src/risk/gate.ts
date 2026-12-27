@@ -1,4 +1,4 @@
-import { entryPrice, sizePosition, stopPlan, targetDistance, tidy, type ContractSpec, type Controls, type RiskConfig, type SignalLevels, type SignalStatus } from '@agent/shared';
+import { entryPrice, fixedLots, sizePosition, stopPlan, targetDistance, tidy, type ContractSpec, type Controls, type RiskConfig, type SignalLevels, type SignalStatus } from '@agent/shared';
 
 /** Prices older than this are not used. */
 const MAX_QUOTE_AGE_MS = 10_000;
@@ -118,13 +118,22 @@ export function checkTrade(i: GateInput): Decision {
   check('daily_loss', lost >= dayLimit, `Today's loss of ${money(lost)} reached the limit of ${money(dayLimit)}.`, `Daily loss limit of ${money(dayLimit)} not reached.`);
   if (unlimited) return end({ entry, stop });
 
-  // The size. The smallest of three budgets decides, so a trade can only shrink because of what is already open or lost.
+  // The size. The smallest budget decides, so a trade can only shrink because of what is already open or lost.
+  // A size the owner fixed is traded as it is or not at all.
+  const lots = fixedLots(s.instrument, r.fixedLots);
   const openRisk = i.open.reduce((n, o) => n + o.risk!, 0);
-  const budget = Math.max(0, Math.min((a.equity * r.riskPerTradePct) / 100, (a.equity * r.maxCombinedRiskPct) / 100 - openRisk, dayLimit + Math.min(0, realized) - openRisk));
+  const budget = Math.max(0, Math.min(lots === null ? (a.equity * r.riskPerTradePct) / 100 : Infinity, (a.equity * r.maxCombinedRiskPct) / 100 - openRisk, dayLimit + Math.min(0, realized) - openRisk));
   const perLot = (entry * k.tickValue) / k.tickSize; // Market value of one lot.
   const exposure = i.open.reduce((n, o) => n + o.exposure, 0);
   const maxVolume = Math.max(0, Math.min((a.equity * r.maxLeverage - exposure) / perLot, (a.freeMargin * a.leverage) / perLot));
   const size = sizePosition({ budget, distance, spec: k, ...costs, maxVolume });
+  if (lots !== null) {
+    const loss = tidy((size.smallestRisk / k.minLot) * lots), whole = Math.abs(lots / k.lotStep - Math.round(lots / k.lotStep)) < 1e-6;
+    check('lots', !whole || lots < k.minLot || lots > (k.maxLot ?? Infinity), `The broker does not accept your size of ${lots} lots.`, `Your own size of ${lots} lots is used.`);
+    check('size', !(loss <= budget + 1e-9), `Your size of ${lots} lots would risk ${money(loss)}. Your combined and daily limits leave ${money(budget)}.`, `Risk is within ${money(budget)}.`);
+    check('leverage', !(lots <= maxVolume + 1e-9), 'There is not enough free margin, or your leverage limit is reached.', 'Leverage and margin are within the limits.');
+    return end({ entry, stop, volume: lots, risk: loss });
+  }
   const fits = size.smallestRisk <= budget + 1e-9;
   check('size', size.volume === 0 && !fits, `The smallest trade would risk ${money(size.smallestRisk)}. ${money(budget)} is allowed.`, `Risk is within ${money(budget)}.`);
   check('leverage', size.volume === 0 && fits, 'There is not enough free margin, or your leverage limit is reached.', 'Leverage and margin are within the limits.');

@@ -27,6 +27,27 @@ function input(o: Over = {}): GateInput {
 const run = (o: Over = {}) => checkTrade(input(o));
 const failed = (o: Over) => run(o).checks.filter((c) => c.result !== 'ok').map((c) => c.id);
 
+describe('a size fixed by the owner', () => {
+  const risk = { fixedLots: { XAUUSD: 0.02, BTCUSD: 0.03 } }, account = (n: number) => ({ account: { equity: n, freeMargin: n }, day: { startEquity: n } });
+  it('is used instead of the percentage, on every balance', () => {
+    expect(run({ risk })).toMatchObject({ outcome: 'PASS', volume: 0.02, risk: 18 });
+    expect(run({ risk, ...account(100_000) })).toMatchObject({ outcome: 'PASS', volume: 0.02 });
+    // 0.25% of 4000 is 10 dollars. The percentage would allow 0.01 lots.
+    expect(run({ risk, ...account(4000) })).toMatchObject({ outcome: 'PASS', volume: 0.02, risk: 18 });
+  });
+  it('is never made smaller: over a limit there is no trade', () => {
+    expect(failed({ risk, ...account(3500) })).toEqual(['size']);
+    expect(failed({ risk, open: [{ risk: 40, exposure: 1000 }] })).toEqual(['size']);
+    expect(failed({ risk: { ...risk, maxLeverage: 1, maxCombinedRiskPct: 5 }, ...account(5000) })).toEqual(['leverage']);
+    expect(failed({ risk, contract: { minLot: 0.1, lotStep: 0.1 } })).toEqual(['lots']);
+  });
+  it('leaves other markets on the percentage and refuses absurd sizes', () => {
+    expect(run({ risk: { fixedLots: { BTCUSD: 0.03 } } }).volume).toBe(run().volume);
+    expect(riskConfigSchema.safeParse({ ...DEFAULT_RISK, fixedLots: { XAUUSD: 11 } }).success).toBe(false);
+    expect(riskConfigSchema.parse({ ...DEFAULT_RISK, fixedLots: undefined }).fixedLots).toEqual({});
+  });
+});
+
 describe('stop distance', () => {
   it('uses the owner\'s distance on both sides, and keeps the signal\'s stop where there is none', () => {
     const d = DEFAULT_RISK.stopDistances;

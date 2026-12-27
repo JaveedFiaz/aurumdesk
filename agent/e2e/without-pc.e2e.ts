@@ -30,4 +30,16 @@ test('owner with only a phone compares prices and turns on paper trading', async
   await page.getByRole('region', { name: 'Buy and sell areas' }).getByRole('button', { name: /Gold/ }).click();
   await expect(chart.getByText(/Estimated Exness prices/)).toBeVisible({ timeout: 20_000 });
   if (process.env.SHOTS) await chart.screenshot({ path: `${process.env.SHOTS}/estimate-chart.png` });
+
+  // A fixed size in lots.
+  await page.goto('/risk/');
+  await page.getByLabel('Lots for XAUUSD').fill('0.02');
+  await page.getByLabel('Lots for BTCUSD').fill('0.03');
+  await page.getByRole('button', { name: 'Save limits' }).click();
+  await expect(page.getByText('Risk limits saved.')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Limits in force' })).toContainText('XAUUSD size0.02 lots');
+  await page.getByLabel('Account balance (USD)').fill('10000');
+  await expect(page.getByRole('region', { name: 'Position size' })).toContainText('0.02 lots');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/lots-phone.png`, fullPage: true });
 });

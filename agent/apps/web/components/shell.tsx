@@ -154,7 +154,7 @@ function Controls() {
       <div className="flex items-center gap-x-6 gap-y-2 max-sm:justify-between max-sm:gap-x-3">
         {risk && (
           <Link href="/risk/" aria-label="Limits" className="hidden items-center gap-3 text-dim hover:text-ink xl:flex">
-            <ShieldCheck aria-hidden className="size-5 text-sky" />Risk per trade <b className="text-ink">{risk.riskPerTradePct}%</b><span aria-hidden className="text-line">|</span>Daily loss limit <b className="text-ink">{risk.maxDailyLossPct}%</b>
+            <ShieldCheck aria-hidden className="size-5 text-sky" />{Object.keys(risk.fixedLots).length ? <>Fixed size <b className="text-ink">{Object.entries(risk.fixedLots).slice(0, 3).map(([k, v]) => `${k} ${v}`).join(', ')}</b></> : <>Risk per trade <b className="text-ink">{risk.riskPerTradePct}%</b></>}<span aria-hidden className="text-line">|</span>Daily loss limit <b className="text-ink">{risk.maxDailyLossPct}%</b>
           </Link>
         )}
         <div className="flex items-center gap-x-6 max-sm:gap-x-4 xl:ml-auto">
