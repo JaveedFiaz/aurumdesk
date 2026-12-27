@@ -10,6 +10,7 @@ type NumberKey = Exclude<keyof RiskConfig, 'telegramRetest' | 'blockedInstrument
 const FIELDS: { key: NumberKey; label: string; unit: string; help: string; max: number; step: number; min?: number }[] = [
   { key: 'riskPerTradePct', label: 'Risk per trade', unit: '% of equity', help: 'The most one trade can lose at its stop. Not used for markets with your own size in lots.', max: 2, step: 0.01 },
   { key: 'maxDailyLossPct', label: 'Daily loss limit', unit: '% of equity', help: 'New trading locks at this loss, until you unlock it the next day.', max: 10, step: 0.01 },
+  { key: 'maxLosingTrades', label: 'Losing trades a day', unit: 'trades', help: 'After this many losses nothing new opens until the next trading day. Then it goes on by itself. A trade stopped at its entry does not count.', max: 20, step: 1 },
   { key: 'maxOpenTrades', label: 'Open trades', unit: 'trades', help: 'The most positions open at once.', max: 20, step: 1 },
   { key: 'maxCombinedRiskPct', label: 'Combined open risk', unit: '% of equity', help: 'Total loss if every open trade hits its stop.', max: 10, step: 0.01 },
   { key: 'maxSpreadPctOfStop', label: 'Maximum spread', unit: '% of stop distance', help: 'A signal is rejected when the spread is wider.', max: 100, step: 0.1 },

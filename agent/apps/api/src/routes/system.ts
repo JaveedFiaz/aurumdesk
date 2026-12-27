@@ -10,6 +10,7 @@ import type { Estimates } from '../estimate.js';
 import type { ExnessPrices } from '../exness/link.js';
 import type { MarketFeed } from '../market.js';
 import { CURRENT, paperFigures } from '../paper/store.js';
+import { lossesToday } from '../risk/engine.js';
 import { getSettings, type SettingsService } from '../settings.js';
 import type { SignalEngine } from '../signals/engine.js';
 import { checkInfrastructure, listIntegrations } from '../status.js';
@@ -35,13 +36,14 @@ export function systemRoutes(app: FastifyInstance, d: { db: Db; bus: Bus; settin
   });
 
   app.get('/api/overview', viewer, async (): Promise<Overview> => {
-    const [settings, infrastructure, integrations, recent, trades, approvals, signals, figures] = await Promise.all([
+    const [losingToday, settings, infrastructure, integrations, recent, trades, approvals, signals, figures] = await Promise.all([
+      lossesToday(d.db, 'PAPER', new Date()),
       getSettings(d.db),
       checkInfrastructure(d.db, d.bus),
       listIntegrations(d.db),
       listAudit(d.db, { limit: 12 }),
       // Paper and demo results are never added together. These are the paper ones.
-      d.db.query<Overview['trades']>(
+      d.db.query<Omit<Overview['trades'], 'losingToday'>>(
         `SELECT count(*) FILTER (WHERE closed_at IS NOT NULL)::int AS total,
                 count(*) FILTER (WHERE closed_at IS NOT NULL AND realized_pnl > 0)::int AS winning,
                 count(*) FILTER (WHERE closed_at IS NOT NULL AND realized_pnl < 0)::int AS losing,
@@ -53,7 +55,7 @@ export function systemRoutes(app: FastifyInstance, d: { db: Db; bus: Bus; settin
     ]);
     return {
       account: figures.account,
-      trades: trades.rows[0]!,
+      trades: { ...trades.rows[0]!, losingToday },
       signals: signals.rows[0]!,
       openApprovals: approvals.rows[0]!.n,
       settings,

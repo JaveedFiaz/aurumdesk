@@ -38,6 +38,8 @@ export const riskConfigSchema = z
     maxDailyLossPct: pct(10),
     maxOpenTrades: z.number().int().min(1).max(20),
     maxCombinedRiskPct: pct(10),
+    /** After this many losing trades in one trading day, no new trade opens until the next day. */
+    maxLosingTrades: z.number().int().min(1).max(20).default(2),
     /** The owner's stop for an instrument, as a price distance from the entry. It replaces the stop in the signal. */
     stopDistances: distances,
     /** Profit, as a price distance from the entry, at which the stop moves to the entry. */
@@ -80,6 +82,7 @@ export const DEFAULT_RISK: RiskConfig = {
   maxDailyLossPct: 1,
   maxOpenTrades: 2,
   maxCombinedRiskPct: 0.5,
+  maxLosingTrades: 2,
   stopDistances: { XAUUSD: 9, BTCUSD: 350 },
   breakevenDistances: { XAUUSD: 10, BTCUSD: 500 },
   fixedLots: {},
@@ -142,7 +145,7 @@ export interface Overview {
     freeMargin: number | null;
     dailyPnl: number | null;
   };
-  trades: { total: number; winning: number; losing: number; openPositions: number };
+  trades: { total: number; winning: number; losing: number; openPositions: number; /** Losing trades of this trading day. */ losingToday: number };
   /** Real signals received. Test messages are not counted. */
   signals: { total: number; blocked: number };
   openApprovals: number;

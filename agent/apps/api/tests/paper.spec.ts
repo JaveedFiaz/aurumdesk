@@ -261,6 +261,28 @@ describe('waiting orders', () => {
     expect((await orders()).map((o: { id: string }) => o.id)).not.toContain(before.id);
   });
 
+  it('go away after the second losing trade, and trading goes on by itself the next day', async () => {
+    const BTC = 'BTC buy now 60000 SL 59700 TP 60500 61000';
+    await send(GOLD); await send(BTC); await link.deliver();
+    expect(await open()).toHaveLength(2);
+    link.price('XAUUSDm', 4310.8, 4311); await link.deliver();
+    expect(await logs('LOSS_STOP')).toEqual([]);
+    await send('XAUUSD buy limit 4290 SL 4285 TP 4330'); await retry();
+    expect(await orders()).toHaveLength(1);
+    link.price('BTCUSDm', 59650, 59660); await link.deliver();
+    expect(await logs('LOSS_STOP')).toEqual([expect.stringMatching(/^2 trades lost today/)]);
+    expect(await orders()).toHaveLength(0);
+    expect((await api('GET', '/api/overview')).body.trades).toMatchObject({ losingToday: 2 });
+    // New trading itself stays on, but the signal waits.
+    await retry();
+    expect(await orders()).toHaveLength(0);
+    expect((await logs('PAPER_WAITS')).at(-1)).toMatch(/2 trades lost today/);
+    expect(await logs('DAILY_LOCK')).toEqual([]);
+    await ctx.db.query("ALTER TABLE risk_days DISABLE TRIGGER USER; UPDATE risk_days SET ends_at = now(); ALTER TABLE risk_days ENABLE TRIGGER USER");
+    await retry(); await link.deliver();
+    expect(await orders()).toHaveLength(1);
+  });
+
   it('can be cancelled by the owner, once', async () => {
     await send(LIMIT);
     await link.deliver();

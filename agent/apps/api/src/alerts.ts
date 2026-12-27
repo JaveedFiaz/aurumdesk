@@ -21,7 +21,7 @@ const TITLES: Record<string, string> = {
   DEMO_NOT_TRADED: 'Exness demo: not traded', DEMO_REJECTED: 'Exness demo: order refused', DEMO_UNCERTAIN: 'Exness demo: order unclear', DEMO_CHANGE_FAILED: 'Exness demo needs a look', DEMO_ACCOUNT_CHANGED: 'Another demo account',
   SIGNAL_NEEDS_APPROVAL: 'Your approval is needed', PAPER_ASKS: 'Your approval is needed',
   YOUTUBE_LIVE: 'Live stream started',
-  DAILY_LOCK: 'Daily loss limit reached', EXNESS_PROBLEM: 'Exness prices stopped', EXNESS_SILENT: 'Exness prices stopped', COMPONENT_DOWN: 'Part of the agent is down',
+  DAILY_LOCK: 'Daily loss limit reached', LOSS_STOP: 'No more trades today', EXNESS_PROBLEM: 'Exness prices stopped', EXNESS_SILENT: 'Exness prices stopped', COMPONENT_DOWN: 'Part of the agent is down',
 };
 /** What the phone shows for a log entry, or null when it is not worth an alert. */
 export function alertFor(e: Pick<LogEntry, 'event' | 'message' | 'data'>): { title: string; body: string; tag: string; url: string } | null {

@@ -6,7 +6,8 @@ import { transaction, type Db, type Queryable } from '../db/index.js';
 import { HttpError } from '../errors.js';
 import { candleLength, closedBeyond, type CandleLength } from '../exness/candles.js';
 import type { DemoEngine } from '../demo/engine.js';
-import type { RiskEngine } from '../risk/engine.js';
+import { lossesToday, type RiskEngine } from '../risk/engine.js';
+import { lossStop } from '../risk/gate.js';
 import { getSettings } from '../settings.js';
 import { lockSignals, type SignalEngine } from '../signals/engine.js';
 import { findSignals, type StoredSignal } from '../signals/store.js';
@@ -120,16 +121,30 @@ export class PaperEngine {
     const trades = await this.openTrades(tx);
     let changed = false;
 
-    const { controls: c } = settings, off = c.emergencyStop ? 'The emergency stop is active.' : c.dailyLockUntil ? 'New trading is locked after the daily loss limit.' : !c.newTradingEnabled ? 'New trading is off.' : null;
+    const max = settings.risk.maxLosingTrades;
+    let losses = await lossesToday(tx, 'PAPER', new Date());
+    const { controls: c } = settings, off = c.emergencyStop ? 'The emergency stop is active.' : c.dailyLockUntil ? 'New trading is locked after the daily loss limit.' : !c.newTradingEnabled ? 'New trading is off.' : losses >= max ? lossStop(losses) : null;
+    const cancel = async (id: string, signalId: string, direction: string, name: string, why: string) => {
+      await tx.query("UPDATE orders SET status='CANCELLED', error=$2, updated_at=now() WHERE id=$1", [id, why]);
+      logs.push({ category: 'EXECUTION', event: 'PAPER_ORDER_CANCELLED', message: `Paper: waiting order to ${direction.toLowerCase()} ${name} cancelled. ${why}`, data: { orderId: id, signalId } });
+      changed = true;
+    };
     const waiting: Waiting[] = [];
     for (const r of (await tx.query(`SELECT o.*, o.targets::float8[] AS targets, ${SPEC}, s.version AS current_version, s.status AS signal_status FROM orders o JOIN instruments i ON i.id = o.instrument_id JOIN signals s ON s.id = o.signal_id WHERE o.environment='PAPER' AND o.status='PENDING' ORDER BY o.created_at`)).rows) {
       const why = off ?? (['PENDING', 'APPROVED'].includes(r.signal_status) && r.current_version === r.signal_version ? null : 'The signal changed or ended.');
       if (why) {
-        await tx.query("UPDATE orders SET status='CANCELLED', error=$2, updated_at=now() WHERE id=$1", [r.id, why]);
-        logs.push({ category: 'EXECUTION', event: 'PAPER_ORDER_CANCELLED', message: `Paper: waiting order to ${r.direction.toLowerCase()} ${r.name} cancelled. ${why}`, data: { orderId: r.id, signalId: r.signal_id } });
-        changed = true;
+        await cancel(r.id, r.signal_id, r.direction, r.name, why);
       } else waiting.push({ ...toSpec(r), id: r.id, signalId: r.signal_id, name: r.name, direction: r.direction, type: r.type, price: Number(r.price), stop: Number(r.stop_loss), targets: r.targets, volume: Number(r.volume), riskCheckId: r.risk_check_id, version: r.signal_version });
     }
+
+    /** After the last losing trade the day allows, waiting orders go too. */
+    const count = async () => {
+      const before = losses;
+      losses = await lossesToday(tx, 'PAPER', new Date());
+      if (losses < max || before >= max) return;
+      logs.push({ level: 'WARN', category: 'RISK', event: 'LOSS_STOP', message: lossStop(losses), data: { losses } });
+      for (const w of waiting.splice(0)) await cancel(w.id, w.signalId, w.direction, w.name, lossStop(losses));
+    };
 
     const cursors = new Map((await tx.query<{ id: string; cursor: string }>('SELECT instrument_id AS id, cursor FROM quotes')).rows.map((r) => [r.id, Number(r.cursor)]));
     for (const x of [...f.ticks].sort((a, b) => a.t - b.t)) {
@@ -140,6 +155,10 @@ export class PaperEngine {
       for (const o of trades.filter((t) => t.instrumentId === x.instrumentId && t.trade.open > 0 && tick.t > t.since)) {
         if (tick.t >= o.night) await this.night(tx, o, tick, account, logs);
         for (const e of step(o.trade, tick, rules(o))) { await this.change(tx, o, e, at, account, logs); changed = true; }
+      }
+      if (trades.some((t) => t.trade.open === 0)) {
+        trades.splice(0, trades.length, ...trades.filter((t) => t.trade.open > 0));
+        await count();
       }
       for (const w of waiting.filter((w) => w.instrumentId === x.instrumentId)) {
         const price = fillWaiting(w, tick, rules(w));
@@ -181,6 +200,7 @@ export class PaperEngine {
         changed = true;
       }
     }
+    if (trades.some((t) => t.trade.open === 0)) await count();
     return changed;
   }
 

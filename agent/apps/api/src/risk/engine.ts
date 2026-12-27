@@ -81,7 +81,7 @@ export class RiskEngine {
     const used = (await tx.query("SELECT 1 FROM orders WHERE signal_id = $1 AND environment = $2 AND status NOT IN ('REJECTED','CANCELLED') LIMIT 1", [s.id, o.environment])).rowCount! > 0;
 
     const decision = checkTrade({
-      signal: { ...levelsOf(s), ...(o.entryType && { entryType: o.entryType }), status: s.status, expiresAt: s.expiresAt ? new Date(s.expiresAt) : null, reasons: s.reasons.map((r) => r.code) }, controls, risk, account: o.account, quote: o.quote, costs: o.costs, used, now, paper: o.environment === 'PAPER',
+      signal: { ...levelsOf(s), ...(o.entryType && { entryType: o.entryType }), status: s.status, expiresAt: s.expiresAt ? new Date(s.expiresAt) : null, reasons: s.reasons.map((r) => r.code) }, controls, risk, account: o.account, quote: o.quote, costs: o.costs, used, now, losses: await lossesToday(tx, o.environment, now), paper: o.environment === 'PAPER',
       contract: { tickSize: num(spec.tick_size), tickValue: num(spec.tick_value), minLot: num(spec.min_lot), maxLot: spec.max_lot === null ? null : Number(spec.max_lot), lotStep: num(spec.lot_step), minStopTicks: Number(spec.min_stop_ticks ?? 0), tradable: spec.tradable },
       day: day && { startEquity: day.startEquity, realized: realized! },
       open: open.map((x) => ({ risk: x.risk === null ? null : Number(x.risk), exposure: num(x.exposure) })),
@@ -97,6 +97,15 @@ export class RiskEngine {
         decision.volume, o.environment, o.instrumentId, s.direction, decision.stop, decision.risk]);
     return { ...decision, id: rows[0]!.id };
   }
+}
+
+/** Trades that ended with a loss since the trading day began. One stopped at its entry only cost its fees and does not count. */
+export async function lossesToday(q: Queryable, environment: Environment, now: Date): Promise<number> {
+  const day = await today(q, environment, now);
+  if (!day) return 0;
+  return (await q.query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM positions WHERE environment = $1 AND closed_at >= $2 AND realized_pnl < 0
+       AND NOT coalesce(CASE direction WHEN 'BUY' THEN stop_loss >= entry_price ELSE stop_loss <= entry_price END, false)`, [environment, day.startedAt])).rows[0]!.n;
 }
 
 export async function today(q: Queryable, environment: Environment, now: Date): Promise<{ startedAt: Date; endsAt: Date; startEquity: number } | null> {

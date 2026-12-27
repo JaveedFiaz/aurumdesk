@@ -29,7 +29,7 @@ Asked for by the owner, who has no computer: follow a public price, corrected by
 
 | Check | Result |
 |---|---|
-| API, engine, rules, database and stream tests | 491 passed |
+| API, engine, rules, database and stream tests | 493 passed |
 | Browser tests, one of them for this page on a phone screen | 4 passed |
 
 **Not tested:** a comparison with the owner's Exness app, and a trade while the gold market is open.
@@ -145,6 +145,7 @@ Runs before every order: everything below.
 | Breakeven: the stop moves to the entry at 100 pips profit on gold (10 dollars, 1 pip taken as 0.10) and 500 points on Bitcoin. Adjustable for each market. Never moves a stop back | Done |
 | Question for you when the nearest target is closer than the stop, or the market has no stop distance | Done |
 | Position size from equity, stop, contract size, tick value, commission and slippage. Always rounded down; no trade when the smallest one is too large | Done |
+| After 2 losing trades in a day nothing new opens and waiting orders are cancelled, until the next trading day (asked for on 2026-12-28). Adjustable | Done |
 | Fixed size instead of a percentage: gold 0.02 lots, Bitcoin 0.03 (asked for on 2026-12-28). Traded as it is or not at all; the combined, daily and leverage limits still apply | Done |
 | Limits: 0.25% per trade for markets without a fixed size, 0.5% for all open trades, 1% a day, 2 open trades, leverage 10, spread, late entry. All adjustable | Done |
 | Refused: no stop, expired, repeated or blocked signal, old price, closed market, price already past the stop or a target, unknown account values | Done |

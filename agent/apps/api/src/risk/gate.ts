@@ -20,6 +20,8 @@ export interface GateInput {
   costs: Costs;
   /** Null when the equity at the start of the day is not known. */
   day: { startEquity: number; /** Result of everything closed today, costs included. */ realized: number } | null;
+  /** Trades of this trading day that ended with a loss. */
+  losses?: number;
   /** Everything open or on its way. `risk` is the loss if it hits its stop, null when it has none. `exposure` is its market value. */
   open: { risk: number | null; exposure: number }[];
   /** This signal already led to an order. */
@@ -41,6 +43,8 @@ export interface Decision {
   risk: number | null;
 }
 
+export const lossStop = (losses: number) => `${losses} trades lost today, so nothing new opens until the next trading day.`;
+
 /** Every rule a trade must pass. Pure and deterministic: the same input always gives the same answer. */
 export function checkTrade(i: GateInput): Decision {
   const { signal: s, risk: r, controls: c, account: a, quote: q, contract: k, costs } = i;
@@ -60,6 +64,8 @@ export function checkTrade(i: GateInput): Decision {
   check('emergency', c.emergencyStop, 'The emergency stop is active.', 'No emergency stop.');
   check('switch', !c.newTradingEnabled, 'New trading is off.', 'New trading is on.');
   check('lock', c.dailyLockUntil !== null, 'New trading is locked after the daily loss limit.', 'No daily loss lock.');
+  const losses = i.losses ?? 0;
+  check('losses', losses >= r.maxLosingTrades, lossStop(losses), `${losses} of ${r.maxLosingTrades} losing trades today.`);
   const numbers = [a.equity, a.freeMargin, a.leverage, q.bid, q.ask, k.tickSize, k.tickValue, k.lotStep, k.minLot];
   const sound = numbers.every(Number.isFinite) && a.equity > 0 && a.leverage > 0 && q.bid > 0 && q.ask >= q.bid && k.tickSize > 0 && k.tickValue > 0 && k.lotStep > 0 && k.minLot > 0
     && Number.isFinite(costs.commissionPerLot) && costs.commissionPerLot >= 0 && Number.isFinite(costs.slippage) && costs.slippage >= 0;

@@ -27,6 +27,11 @@ function input(o: Over = {}): GateInput {
 const run = (o: Over = {}) => checkTrade(input(o));
 const failed = (o: Over) => run(o).checks.filter((c) => c.result !== 'ok').map((c) => c.id);
 
+it('stops for the day after two losing trades', () => {
+  expect(run({ losses: 1 } as never).outcome).toBe('PASS');
+  expect(failed({ losses: 2 } as never)).toEqual(['losses']);
+});
+
 describe('a size fixed by the owner', () => {
   const risk = { fixedLots: { XAUUSD: 0.02, BTCUSD: 0.03 } }, account = (n: number) => ({ account: { equity: n, freeMargin: n }, day: { startEquity: n } });
   it('is used instead of the percentage, on every balance', () => {
