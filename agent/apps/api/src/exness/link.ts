@@ -89,6 +89,8 @@ export class ExnessPrices {
   private catalogueDone = false;
   private readonly ids = new Map<string, string>();
   private readonly held = new Map<string, Candle[]>();
+  /** When a full set of candles was last asked for, and how long to wait before asking again. */
+  private readonly asked = new Map<string, { at: number; wait: number }>();
   private plan: PlanView | null = null;
   private readonly watched = new Map<CandleLength, number>();
   private replays!: Replays;
@@ -123,7 +125,7 @@ export class ExnessPrices {
     if (!d.account.demo) await this.refuse('MetaTrader 5 is signed in to a real account. Sign in to your Exness demo account instead.');
     if (!/exness/i.test(`${d.account.company} ${d.account.server}`)) await this.refuse(`MetaTrader 5 is signed in to ${d.account.company || 'another broker'}, not to Exness.`);
     // Another account can have other symbols and contracts.
-    if (this.account && (this.account.server !== d.account.server || this.account.currency !== d.account.currency)) { this.catalogueDone = false; this.held.clear(); this.plan = null; }
+    if (this.account && (this.account.server !== d.account.server || this.account.currency !== d.account.currency)) { this.catalogueDone = false; this.held.clear(); this.asked.clear(); this.plan = null; }
     this.account = d.account;
     if (d.trading && d.trading.key !== this.key) await this.anotherAccount(d.trading.key);
     if (d.catalogue) { await this.store(d.catalogue, true); this.catalogueDone = true; }
@@ -217,10 +219,12 @@ export class ExnessPrices {
     }
     for (const l of lengths) for (const x of list) if (names.includes(x.name ?? x.symbol)) add(x.symbol, l);
     let full = 0;
+    const asking = [...candles.values()].map((c) => ({ ...c, count: this.missing(c.symbol, c.length) })).filter((c) => c.count < KEEP || full++ < FULL_AT_ONCE);
+    for (const c of asking) if (c.count === KEEP) { const key = `${c.symbol} ${c.length}`; this.asked.set(key, { at: Date.now(), wait: Math.min(600_000, (this.asked.get(key)?.wait ?? 1000) * 2) }); }
     return {
       catalogue: false,
       prices: [...list, ...extra].filter((x) => this.ids.has(x.symbol)).map((x) => ({ symbol: x.symbol, after: trading.has(x.id) && x.cursor !== null ? Number(x.cursor) : null })),
-      candles: [...candles.values()].map((c) => ({ ...c, count: this.missing(c.symbol, c.length) })).filter((c) => c.count < KEEP || full++ < FULL_AT_ONCE),
+      candles: asking,
       history: await this.replays.next(clock),
     };
   }
@@ -228,8 +232,10 @@ export class ExnessPrices {
   // ---- Candles ----------------------------------------------------------
 
   private missing(symbol: string, length: CandleLength): number {
-    const last = this.held.get(`${symbol} ${length}`)?.at(-1)?.[0];
+    const key = `${symbol} ${length}`, held = this.held.get(key), last = held?.at(-1)?.[0], asked = this.asked.get(key);
     if (!last) return KEEP;
+    // MetaTrader first answers with the few candles it has and loads the rest meanwhile. A young market really has no more, so the wait grows.
+    if (held!.length < KEEP && (!asked || Date.now() - asked.at >= asked.wait)) return KEEP;
     return Math.min(KEEP, Math.max(2, Math.ceil((Date.now() - last) / CANDLE_MS[length]) + 1));
   }
 

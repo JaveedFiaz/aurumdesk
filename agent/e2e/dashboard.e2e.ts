@@ -375,6 +375,19 @@ test('owner sets up the agent, changes limits and uses the emergency stop', asyn
   await expect.poll(() => candles.locator('canvas').evaluate((c: HTMLCanvasElement) => new Set(new Uint32Array(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data.buffer)).size)).toBeGreaterThan(20);
   if (process.env.SHOTS) { await page.waitForTimeout(1500); await page.screenshot({ path: `${process.env.SHOTS}/candles-exness.png` }); }
   await expect(page.getByRole('region', { name: 'Account', exact: true })).toContainText('$10,007.00');
+  // The box of the trade moves with the candles. Its label is a filled tag in this green.
+  const surface = candles.locator('canvas'), tagged = () => surface.evaluate((c: HTMLCanvasElement) => new Uint32Array(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data.buffer).filter((x) => x === 0xffa0f03d).length);
+  await expect.poll(tagged).toBeGreaterThan(800);
+  const swipe = async (dx: number) => { const b = (await surface.boundingBox())!, x = b.x + b.width / 2 - dx / 2, y = b.y + b.height * 0.3; await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx, y, { steps: 8 }); await page.waitForTimeout(120); await page.mouse.up(); await page.waitForTimeout(400); };
+  await swipe(-160);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/swipe-left.png` });
+  expect(await tagged()).toBeGreaterThan(800);
+  await swipe(160); await swipe(160);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/swipe-right.png` });
+  await swipe(400);
+  expect(await tagged()).toBeLessThan(300);
+  await candles.getByRole('button', { name: 'Now' }).click();
+  await expect.poll(tagged).toBeGreaterThan(800);
   // An open trade does not make the page wider than a phone.
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

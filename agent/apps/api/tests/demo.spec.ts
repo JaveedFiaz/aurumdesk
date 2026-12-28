@@ -113,6 +113,8 @@ describe('orders on the demo account', () => {
     await settle();
     expect(broker.got.at(-1)).toMatchObject({ kind: 'MODIFY' });
     expect((broker.got.at(-1) as { stop: number }).stop).toBeGreaterThanOrEqual(4320);
+    // The dashboard shows the stop that MetaTrader has now.
+    expect((await demo())[0].stopLoss).toBe((broker.got.at(-1) as { stop: number }).stop);
     await api('POST', `/api/positions/${(await demo())[0].id}/close`);
     await settle();
     expect(broker.got.at(-1)).toMatchObject({ kind: 'CLOSE', volume: 0.01 });

@@ -81,7 +81,14 @@ def _rate(name, t, length):
     return {"time": t, "open": open_, "high": max(open_, close) + 20 * step, "low": min(open_, close) - 20 * step, "close": close, "tick_volume": 10, "spread": 20}
 
 
+_loading = set()
+
+
 def copy_rates_from_pos(name, length, _start, count):
+    # Like the real one: the first answer holds only the newest candles, while the rest is loading.
+    if (name, length) not in _loading:
+        _loading.add((name, length))
+        count = min(count, 2)
     last = int(time.time() + CLOCK) // length * length
     return [_rate(name, last - i * length, length) for i in reversed(range(count))]
 

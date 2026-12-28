@@ -3,6 +3,8 @@ import type { Candle } from '@agent/shared';
 /** Where the owner has moved the chart to. Candle widths are in pixels, `shift` counts candles back from the newest. */
 export interface Camera {
   key: string; shift: number; step: number;
+  /** Where the chart rests: `HOME`, or further left to leave room for the box of an open trade. */
+  home: number;
   /** The price range follows the candles until the owner moves or stretches it. */
   auto: boolean; lo: number; hi: number;
   price: number; open: number; slide: number;
@@ -12,7 +14,7 @@ export interface Camera {
 /** Free room right of the newest candle, as on other charts. */
 export const HOME = -4;
 const MIN_STEP = 1.5, MAX_STEP = 48;
-export const camera = (): Camera => ({ key: '', shift: HOME, step: 9.5, auto: true, lo: 0, hi: 0, price: 0, open: 0, slide: 0, speed: 0 });
+export const camera = (): Camera => ({ key: '', shift: HOME, home: HOME, step: 9.5, auto: true, lo: 0, hi: 0, price: 0, open: 0, slide: 0, speed: 0 });
 
 /** Keeps at least a few candles on screen. */
 export function hold(v: Camera, count: number, width: number): void {
@@ -36,8 +38,13 @@ export function stretch(v: Camera, by: number): void {
   if (!(half > mid * 1e-6) || half > mid * 3) return;
   v.auto = false; v.lo = mid - half; v.hi = mid + half;
 }
-export const goHome = (v: Camera): void => { v.shift = HOME; v.auto = true; v.speed = 0; if (v.step < 4 || v.step > 24) v.step = 9.5; };
-export const isAway = (v: Camera): boolean => !v.auto || Math.abs(v.shift - HOME) > 1;
+export const goHome = (v: Camera): void => { v.shift = v.home; v.auto = true; v.speed = 0; if (v.step < 4 || v.step > 24) v.step = 9.5; };
+export const isAway = (v: Camera): boolean => !v.auto || Math.abs(v.shift - v.home) > 1;
+/** Another resting place. A chart that is at rest goes along, one that was moved stays where it is. */
+export function rest(v: Camera, home: number): void {
+  if (Math.abs(v.shift - v.home) < 0.01) v.shift = home;
+  v.home = home;
+}
 
 /** Newer candles replace or follow the ones already loaded. With a hole between them, only the new ones are right. */
 export function join(old: Candle[], next: Candle[]): Candle[] {

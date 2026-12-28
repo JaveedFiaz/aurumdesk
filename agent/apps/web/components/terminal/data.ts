@@ -22,12 +22,15 @@ export function movePlan(p: MarketPlan, m?: Market): MarketPlan {
 export function useMarkets(interval: MarketInterval) {
   const [state, set] = useState<{ view: MarketView | null; error: string }>({ view: null, error: '' });
   useEffect(() => {
-    let stop = false, timer: ReturnType<typeof setTimeout>, held: MarketView | null = null;
+    let stop = false, timer: ReturnType<typeof setTimeout>, held: MarketView | null = null, fullAt = 0;
     const load = async () => {
       if (!document.hidden) {
         try {
-          let view = await api<MarketView>('GET', `/market?interval=${interval}${held ? '&tail=4' : ''}`);
-          if (held) {
+          // Right after connecting, MetaTrader is still loading older candles. Until they are here, all are fetched again now and then.
+          const short = held?.markets.some((m) => m.candles.length < 120) && Date.now() - fullAt > 5000, tail = held && !short;
+          let view = await api<MarketView>('GET', `/market?interval=${interval}${tail ? '&tail=4' : ''}`);
+          if (!tail) fullAt = Date.now();
+          if (held && tail) {
             const old = new Map(held.markets.map((m) => [m.id, m.candles]));
             // After a pause, or with other markets, the newest candles do not fit on the old ones.
             const fits = view.source === held.source && view.markets.length === held.markets.length && view.markets.every((m) => (old.get(m.id)?.at(-1)?.[0] ?? -1) >= m.candles[0]![0]);
@@ -74,7 +77,7 @@ export function useCandles(m: Shown | null, interval: MarketInterval, source: st
   const [, draw] = useState(0);
   const s = store.current, raw = m ? m.raw ?? m.candles : null;
   if (s.key !== key) store.current = { key, list: raw ?? [], from: raw, busy: false, done: false };
-  else if (raw && s.from !== raw) { const list = join(s.list, raw); if (list === raw) s.done = false; s.list = list; s.from = raw; }
+  else if (raw && s.from !== raw) { const list = join(s.list, raw); if (list === raw || list[0]![0] < (s.list[0]?.[0] ?? 0)) s.done = false; s.list = list; s.from = raw; }
   const older = useCallback(async () => {
     const at = store.current, id = at.key.split(' ')[1], length = at.key.split(' ')[2];
     if (at.busy || at.done || !at.list.length) return;

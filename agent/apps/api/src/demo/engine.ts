@@ -120,7 +120,7 @@ export class DemoEngine {
       let changed = false;
       const { rows: orders } = await tx.query<Row>(`SELECT o.id, o.status, o.direction, o.volume::float8 AS volume, o.price::float8 AS price, o.stop_loss::float8 AS stop, o.targets::float8[] AS targets, o.broker_magic::float8 AS magic, o.signal_id AS "signalId", o.instrument_id AS "instrumentId",
           extract(epoch FROM clock_timestamp() - o.updated_at) * 1000 AS age, i.symbol, coalesce(i.name, i.symbol) AS name, i.tick_size::float8 AS tick, i.lot_step::float8 AS step, i.min_lot::float8 AS "minLot",
-          p.id AS "positionId", p.broker_position_id AS ticket, p.volume_open::float8 AS "volumeOpen", p.close_requested AS "closeRequested"
+          p.id AS "positionId", p.broker_position_id AS ticket, p.volume_open::float8 AS "volumeOpen", p.stop_loss::float8 AS "shownStop", p.close_requested AS "closeRequested"
         FROM orders o JOIN instruments i ON i.id = o.instrument_id LEFT JOIN positions p ON p.order_id = o.id
         WHERE o.environment = 'DEMO' AND o.account_key = $1 AND (o.status IN ('CREATED','SUBMITTED','UNCERTAIN') OR p.closed_at IS NULL AND p.id IS NOT NULL) ORDER BY o.created_at`, [r.key]);
 
@@ -171,6 +171,11 @@ export class DemoEngine {
           continue;
         }
         const live = o.positionId && o.volumeOpen ? r.positions.find((p) => p.ticket === o.ticket && p.magic === o.magic) : undefined;
+        // The stop as it stands in MetaTrader, also after it moved to the entry.
+        if (live && live.stop > 0 && Math.abs(live.stop - (o.shownStop ?? 0)) > o.tick / 2) {
+          await tx.query('UPDATE positions SET stop_loss=$2 WHERE id=$1', [o.positionId, live.stop]);
+          changed = true;
+        }
         if (!live || (this.busy.get(o.positionId!) ?? 0) > Date.now()) continue;
         const c = this.difference(o, live, await this.target(tx, o), r.key);
         if (c) { commands.push(c); this.busy.set(o.positionId!, Date.now() + AGAIN_MS); }
@@ -216,7 +221,7 @@ export class DemoEngine {
         `INSERT INTO positions (environment, order_id, signal_id, instrument_id, broker_position_id, direction, volume_opened, volume_open, entry_price, stop_loss, take_profit, opened_at) VALUES ('DEMO',$1,$2,$3,$4,$5,$6,$6,$7,$8,$9,$10) RETURNING id`,
         [o.id, o.signalId, o.instrumentId, position, o.direction, opened, entry, o.stop, o.targets, when(ins[0]!.t)]);
       await tx.query("UPDATE orders SET status='FILLED', broker_order_id=$2, error=NULL, updated_at=now() WHERE id=$1", [o.id, position]);
-      Object.assign(o, { status: 'FILLED', positionId: p!.id, ticket: position, volumeOpen: opened, closeRequested: false });
+      Object.assign(o, { status: 'FILLED', positionId: p!.id, ticket: position, volumeOpen: opened, shownStop: o.stop, closeRequested: false });
       logs.push({ category: 'EXECUTION', event: 'DEMO_OPENED', message: `Demo: ${o.direction === 'BUY' ? 'bought' : 'sold'} ${opened} lots of ${o.name} at ${entry}, stop ${o.stop}`, data: { ...data, positionId: p!.id } });
     }
     let left = opened, any = false;
@@ -266,5 +271,5 @@ export class DemoEngine {
 
 interface Row {
   id: string; status: string; direction: Side; volume: number; price: number; stop: number; targets: number[]; magic: number; signalId: string; instrumentId: string; age: number;
-  symbol: string; name: string; tick: number; step: number; minLot: number; positionId: string | null; ticket: string | null; volumeOpen: number | null; closeRequested: boolean | null;
+  symbol: string; name: string; tick: number; step: number; minLot: number; positionId: string | null; ticket: string | null; volumeOpen: number | null; shownStop: number | null; closeRequested: boolean | null;
 }

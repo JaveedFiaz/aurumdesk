@@ -1,5 +1,5 @@
 import { DEFAULT_RISK, type Source } from '@agent/shared';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { SignalEngine } from '../src/signals/engine.js';
 import { listApprovals, listSignals } from '../src/signals/store.js';
@@ -526,6 +526,22 @@ it('shows Exness prices on the dashboard while the link runs', async () => {
   const m = (await api('GET', '/api/market?interval=1m')).body;
   expect(m).toMatchObject({ source: 'EXNESS', interval: '1m', markets: [{ id: 'GOLD', exact: true, candles: [[now - 60_000, 4319, 4321, 4318, 4320, 5], [now, 4320, 4322, 4319, 4321, 5]] }] });
 });
+
+it('asks for the older candles again when MetaTrader had only a few at first', async () => {
+  const now = Math.floor(Date.now() / 3_600_000) * 3_600_000, all = Array.from({ length: 700 }, (_, i): [number, number, number, number, number, number] => [now - (699 - i) * 3_600_000, 4320, 4322, 4319, 4321, 5]);
+  const shown = async () => (await api('GET', '/api/market?interval=1h')).body.markets.find((m: { id: string }) => m.id === 'GOLD')?.candles.length;
+  const asked = () => link.wanted.candles.find((c) => c.symbol === 'XAUUSDm' && c.length === '1h')?.count;
+  link.candles['XAUUSDm 1h'] = all.slice(-2);
+  await shown();
+  await link.deliver();
+  await link.deliver();
+  expect(await shown()).toBe(2);
+  link.candles['XAUUSDm 1h'] = all;
+  await vi.waitFor(async () => { await link.deliver(); expect(await shown()).toBe(120); }, { timeout: 9000, interval: 300 });
+  // Complete now, so only the newest ones are asked for.
+  await link.deliver();
+  expect(asked()).toBeLessThanOrEqual(3);
+}, 12_000);
 
 it('finds areas and older candles from Exness prices, never from elsewhere', async () => {
   // The link runs, but nothing has arrived for the areas yet.

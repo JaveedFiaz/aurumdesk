@@ -6,7 +6,7 @@ import { useAgent } from '../session';
 import { amount } from '../ui';
 import { change, COLOR, last, pct, priceText, useCandles } from './data';
 import { AXIS, FOOT, useGestures, type Cross } from './gestures';
-import { camera, goHome, hold, HOME, indexAt, isAway, priceLines, timeStep, zoom } from './view';
+import { camera, goHome, hold, HOME, indexAt, isAway, priceLines, rest, timeStep, zoom } from './view';
 import { Canvas, Count, DIM, ease, DOWN, INK, MONO, mix, UP, WARN, type Frame } from './canvas';
 
 const GREEN = '#3df0a0', ROSE = '#ff7ac6';
@@ -55,10 +55,12 @@ export function LiveChart({ market: m, plan, interval, onInterval, source, signa
     const plotW = w - AXIS, plotH = h - FOOT, body = plotH * 0.84, n = all.length, v = cam.current, key = m.id + interval, k = Math.min(1, dt * 7), length = n > 1 ? Math.min(all[1]![0] - all[0]![0], all[n - 1]![0] - all[n - 2]![0]) : 60_000;
     const now = all[n - 1]!, fresh = v.key !== key;
     if (fresh) Object.assign(v, { key, price: now[4], open: now[0], slide: 0 });
+    const open = m.exact ? trades.filter((p) => !p.closedAt) : [];
+    rest(v, open.length ? Math.min(HOME, -Math.min(270, plotW * 0.5) / v.step) : HOME);
     if (now[0] !== v.open) {
       const added = n - 1 - Math.max(0, indexAt(all, v.open));
       // The newest candle slides in. Someone who looks at older ones keeps them in place.
-      if (Math.abs(v.shift - HOME) < 1) v.slide = Math.min(3, added); else v.shift += added;
+      if (Math.abs(v.shift - v.home) < 1) v.slide = Math.min(3, added); else v.shift += added;
       v.open = now[0];
     }
     if (v.speed) { v.shift += v.speed * dt; v.speed *= Math.exp(-dt * 4.2); if (Math.abs(v.speed) < 0.4) v.speed = 0; const was = v.shift; hold(v, n, plotW); if (was !== v.shift) v.speed = 0; }
@@ -66,7 +68,7 @@ export function LiveChart({ market: m, plan, interval, onInterval, source, signa
     if (from < 80) void older();
     if (!list.length) return;
     let lo = Math.min(...list.map((x) => x[3])), hi = Math.max(...list.map((x) => x[2]));
-    const open = m.exact ? trades.filter((p) => !p.closedAt) : [], span = hi - lo, home = v.shift < plotW / S / 2;
+    const span = hi - lo, home = v.shift < plotW / S / 2;
     // Makes room for the whole trade and the nearest areas, but not so much that the candles become flat.
     const show = (p: number | null | undefined, most: number) => { if (p != null && Math.max(hi, p) - Math.min(lo, p) <= span * most) { lo = Math.min(lo, p); hi = Math.max(hi, p); } };
     if (home) {
@@ -118,8 +120,9 @@ export function LiveChart({ market: m, plan, interval, onInterval, source, signa
     }
     // The long or short box: what can be won above the entry of a buy, what can be lost below it. Mirrored for a sell.
     const boxes = open.map((p) => {
-      const g = grown(`t${p.id}`), sign = p.direction === 'BUY' ? 1 : -1, start = xTime(Date.parse(p.openedAt)) ?? 0, left = Math.max(4, Math.min(start, plotW - Math.min(260, plotW * 0.55)));
-      return { p, g, sign, left, wide: (plotW - left) * g, E: clampY(p.entryPrice), far: p.takeProfit.at(-1), safe: p.stopLoss !== null && (p.stopLoss - p.entryPrice) * sign >= 0 };
+      const g = grown(`t${p.id}`), sign = p.direction === 'BUY' ? 1 : -1, left = xTime(Date.parse(p.openedAt)) ?? x(0), end = x(n - 1) + (0.5 - v.home) * S;
+      // The box belongs to its candles and moves with them. Its text stays readable while a part of the box is on screen.
+      return { p, g, sign, left, text: Math.max(left, Math.min(4, end - 176)) + 6, wide: (end - left) * g, E: clampY(p.entryPrice), far: p.takeProfit.at(-1), safe: p.stopLoss !== null && (p.stopLoss - p.entryPrice) * sign >= 0 };
     });
     for (const { p, g, sign, left, wide, E, far, safe } of boxes) {
       const fill = (to: number, color: string) => { const Y = clampY(to), end = E + (Y - E) * g, paint = c.createLinearGradient(0, E, 0, Y); paint.addColorStop(0, `${color}26`); paint.addColorStop(1, `${color}5c`); c.fillStyle = paint; c.fillRect(left, Math.min(E, end), wide, Math.abs(end - E)); };
@@ -141,12 +144,15 @@ export function LiveChart({ market: m, plan, interval, onInterval, source, signa
     lines.forEach((e, j) => { c.strokeStyle = j ? INK : WARN; c.globalAlpha = 0.85; c.lineWidth = 1.6; c.lineJoin = 'round'; c.beginPath(); for (let i = from; i <= to; i++) { if (i > from) c.lineTo(x(i), y(e[i]!)); else c.moveTo(x(i), y(e[i]!)); } c.stroke(); c.globalAlpha = 1; });
 
     // Labels of the areas, over the candles so they stay readable.
-    for (const z of areas) { const g = grown(z.id); c.globalAlpha = g; label(c, boxes.some((x) => x.left < 120) ? Math.min(140, plotW - 110) : Math.max(6, Math.min(z.from + 6, plotW - 150)), Math.min(body - 8, Math.max(18, z.buy ? clampY(z.low) + 11 : clampY(z.high) - 11)), z.text, z.color); c.globalAlpha = 1; }
+    for (const z of areas) { const g = grown(z.id); c.globalAlpha = g; label(c, boxes.some((x) => x.text < 120 && x.text > -170) ? Math.min(140, plotW - 110) : Math.max(6, Math.min(z.from + 6, plotW - 150)), Math.min(body - 8, Math.max(18, z.buy ? clampY(z.low) + 11 : clampY(z.high) - 11)), z.text, z.color); c.globalAlpha = 1; }
 
-    for (const { p, g, sign, left, wide, E, far, safe } of boxes) {
+    for (const { p, g, sign, left, text: at, wide, E, far, safe } of boxes) {
       const rule = (price: number, text: string, color: string, dash: number[]) => {
-        const out = price > v.hi || price < v.lo, Y = clampY(price); c.strokeStyle = color; c.lineWidth = 1.5; c.setLineDash(dash); c.lineDashOffset = still ? 0 : -t * 14; c.beginPath(); c.moveTo(left, Y); c.lineTo(left + wide, Y); c.stroke(); c.setLineDash([]); c.lineDashOffset = 0;
-        label(c, left + 6, Y, `${text} ${priceText(price)}${out ? (price > v.hi ? ' ↑' : ' ↓') : ''}`, color);
+        const out = price > v.hi || price < v.lo;
+        // Someone who moves the prices away sees the line leave with them.
+        if (out && !v.auto) return;
+        const Y = clampY(price); c.strokeStyle = color; c.lineWidth = 1.5; c.setLineDash(dash); c.lineDashOffset = still ? 0 : -t * 14; c.beginPath(); c.moveTo(left, Y); c.lineTo(left + wide, Y); c.stroke(); c.setLineDash([]); c.lineDashOffset = 0;
+        label(c, at, Y, `${text} ${priceText(price)}${out ? (price > v.hi ? ' ↑' : ' ↓') : ''}`, color);
       };
       c.globalAlpha = g;
       p.takeProfit.forEach((x, i) => rule(x, p.takeProfit.length > 1 ? `TARGET ${i + 1}` : 'TARGET', GREEN, [7, 5]));
@@ -154,8 +160,10 @@ export function LiveChart({ market: m, plan, interval, onInterval, source, signa
       const even = safe && Math.abs(clampY(p.stopLoss!) - E) < 18;
       if (p.stopLoss !== null && !even) rule(p.stopLoss, safe ? 'STOP, SAFE' : 'STOP', safe ? WARN : DOWN, [7, 5]);
       const result = figures[p.id]?.openPnl ?? p.openPnl, risk = p.stopLoss === null ? 0 : (p.entryPrice - p.stopLoss) * sign, ratio = risk > 0 && far !== undefined ? `  1:${(((far - p.entryPrice) * sign) / risk).toFixed(1)}` : '';
-      c.strokeStyle = INK; c.lineWidth = 1.6; c.beginPath(); c.moveTo(left, E); c.lineTo(left + wide, E); c.stroke();
-      tag(c, left + 6, E, `${sign > 0 ? '▲ LONG' : '▼ SHORT'} ${p.volumeOpen}${ratio}${result === null ? '' : `  ${amount(result, currency, true)}`}${even ? '  SAFE' : ''}`, result !== null && result < 0 ? DOWN : GREEN, 'left');
+      if (v.auto || (p.entryPrice <= v.hi && p.entryPrice >= v.lo)) {
+        c.strokeStyle = INK; c.lineWidth = 1.6; c.beginPath(); c.moveTo(left, E); c.lineTo(left + wide, E); c.stroke();
+        tag(c, at, E, `${sign > 0 ? '▲ LONG' : '▼ SHORT'} ${p.volumeOpen}${ratio}${result === null ? '' : `  ${amount(result, currency, true)}`}${even ? '  SAFE' : ''}`, result !== null && result < 0 ? DOWN : GREEN, 'left');
+      }
       c.globalAlpha = 1;
     }
     const marks: { time: number; text: string; color: string; up: boolean }[] = [
