@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { fitScale } from '@agent/shared';
 import { TextReader } from '../src/chart/ocr.js';
 import { pictureType, readChart } from '../src/chart/read.js';
-import { chartEvents, withChart } from '../src/chart/signal.js';
+import { chartEvents, doubtsOfOwnPicture, FROM_PICTURE, withChart } from '../src/chart/signal.js';
 import { extractWithRules } from '../src/signals/rules.js';
 
 export const chart = (name: string) => readFileSync(new URL(`fixtures/${name}.jpg`, import.meta.url));
@@ -67,6 +67,14 @@ describe('reading a chart', { timeout: 60_000 }, () => {
     expect(await pictureType(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>'))).toBeNull();
     expect(await pictureType(Buffer.from('hello'))).toBeNull();
   });
+});
+
+it('knows which words on a chart ask for no more than the retest rule', () => {
+  const left = (...text: string[]) => doubtsOfOwnPicture([FROM_PICTURE, `Conditions on the chart: ${text.map((t) => `"${t}"`).join(', ')}.`]).length;
+  expect(left('LONG ABOVE 48,050 / 48,100 WITH RETEST', 'NO RETEST NO TRADE', 'Need Retest & cc')).toBe(0);
+  expect(left('WAIT FOR RETEST', 'SELL FROM RESISTANCE')).toBe(0);
+  for (const t of ['WAIT FOR ACTIVE', 'TRADE ACTIVE', 'NO TRADE', 'WAIT', 'short only after news', 'long idea closed', 'buy ख़बर']) expect(left('NEED RETEST', t), t).toBe(1);
+  expect(doubtsOfOwnPicture([FROM_PICTURE, 'The AI read a different entry: 1 instead of 2.'])).toHaveLength(1);
 });
 
 it('ignores misread prices on the scale, and refuses a scale it cannot trust', () => {

@@ -5,14 +5,28 @@ const SIDE = { BUY: /\b(?:long|buy)\b/, SELL: /\b(?:short|sell)\b/ };
 const CONDITION = /\b(?:re-?test|wait|active|activate|confirm\w*|cc|candle|close|break\w*|no trade)\b/;
 export const FROM_PICTURE = 'Read from a picture. Compare it with the picture before you approve.';
 
-/** One event for each box on the chart. A picture never gives a clear signal: a person always looks at it first. */
+const CONDITIONS = 'Conditions on the chart: ';
+/** What the retest rule already does, in the words traders write on charts. */
+const RETEST_RULE = /\bno\s+re-?test\s*,?\s*(?:=\s*)?no\s+trade\b|\b(?:(?:wait(?:ing)?\s+for|needs?|with|after|on)\s+)?(?:a\s+)?(?:re-?test(?:ing)?|cc|candle\s+clos(?:e|ing))\b/g;
+const PLAIN = new Set(['long', 'short', 'buy', 'sell', 'entry', 'above', 'below', 'zone', 'area', 'limit', 'stop', 'target', 'and', 'or', 'at', 'the', 'to', 'from',
+  'resistance', 'support', 'supply', 'demand', 'trendline', 'order', 'block', 'fvg', 'position', 'setup', 'price', 'level', 'sl', 'tp', 'gold', 'xauusd', 'xau', 'usd', 'btc', 'btcusd', 'bitcoin']);
+/** True when the text on the chart asks for nothing but the retest rule. One word that is not known is enough for a no. */
+const onlyRetest = (text: string) => (normalize(text).replace(RETEST_RULE, ' ').match(/[\p{L}\p{M}]+/gu) ?? []).every((w) => PLAIN.has(w));
+/** The doubts that remain about a trade on a picture when the owner sent it to be traded with the retest rule. */
+export const doubtsOfOwnPicture = (doubts: string[], caption = ''): string[] => [
+  ...doubts.filter((d) => d !== FROM_PICTURE && !(d.startsWith(CONDITIONS) && onlyRetest(d.slice(CONDITIONS.length)))),
+  // The trade is the chart's, so words of the caption that were not used may be a condition.
+  ...(doubts.includes(FROM_PICTURE) && !onlyRetest(caption) ? [`Your text may hold a condition: "${caption.trim().slice(0, 200)}".`] : []),
+];
+
+/** One event for each box on the chart. A person looks at it first, unless the owner chose otherwise for their own pictures. */
 export function chartEvents(r: ChartReading): ExtractedEvent[] {
   return r.plans.map((p) => {
     const own = r.text.filter((t) => sideOf(t) === p.direction);
     const shared = r.text.filter((t) => sideOf(t) === null && CONDITION.test(normalize(t)));
     const doubts = [FROM_PICTURE];
     const conditions = [...own, ...shared];
-    if (conditions.length) doubts.push(`Conditions on the chart: ${conditions.map((t) => `"${t}"`).join(', ')}.`);
+    if (conditions.length) doubts.push(`${CONDITIONS}${conditions.map((t) => `"${t}"`).join(', ')}.`);
     if (p.measured.length) doubts.push(`No printed price was found for the ${p.measured.map((m) => (m === 'stop' ? 'stop loss' : m)).join(', ')}. Measured from the drawing, so only approximate.`);
     const written = levelsIn(own);
     if (written.length && Math.min(...written.map((w) => Math.abs(w - p.entry))) > Math.abs(p.target - p.entry) * 0.25) doubts.push(`The text says ${written.join(' / ')}, but the box is drawn at ${p.entry}.`);

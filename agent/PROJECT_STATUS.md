@@ -29,7 +29,7 @@ Asked for by the owner, who has no computer: follow a public price, corrected by
 
 | Check | Result |
 |---|---|
-| API, engine, rules, database and stream tests | 499 passed |
+| API, engine, rules, database and stream tests | 502 passed |
 | Browser tests, one of them for this page on a phone screen | 4 passed |
 
 **Not tested:** a comparison with the owner's Exness app, and a trade while the gold market is open.
@@ -204,7 +204,7 @@ A picture from Telegram, or one chosen in **Live signals > Chart picture**, is r
 | Text and chart compared; every difference is a question for you | Done |
 | Optional AI check when the drawing leaves something open. It cannot replace a measured price | Done, tested with a stand-in only |
 | Picture stored in the database and shown next to the prices | Done |
-| A trade read from a picture always needs approval | Done, on purpose |
+| A trade read from a picture needs approval. Clear pictures the owner sends to their own bot do not, since 2026-12-29: they wait for the area, a candle close and the retest | Done, can be switched off |
 
 **Tested with** the owner's real BTCUSD chart (all six prices exact; in half-size copies some labels were unreadable and those prices were up to 6 points off and marked as approximate; the picture is not in the repository) and four artificial charts. More real charts are needed before trusting other drawing styles.
 

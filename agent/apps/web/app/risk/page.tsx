@@ -6,7 +6,7 @@ import { RiskSummary } from '../../components/risk-summary';
 import { useAgent } from '../../components/session';
 import { api, ApiError, errorText, time } from '../../lib/api';
 
-type NumberKey = Exclude<keyof RiskConfig, 'telegramRetest' | 'blockedInstruments' | 'stopDistances' | 'breakevenDistances' | 'fixedLots'>;
+type NumberKey = Exclude<keyof RiskConfig, 'telegramRetest' | 'ownPictures' | 'blockedInstruments' | 'stopDistances' | 'breakevenDistances' | 'fixedLots'>;
 const FIELDS: { key: NumberKey; label: string; unit: string; help: string; max: number; step: number; min?: number }[] = [
   { key: 'riskPerTradePct', label: 'Risk per trade', unit: '% of equity', help: 'The most one trade can lose at its stop. Not used for markets with your own size in lots.', max: 2, step: 0.01 },
   { key: 'maxDailyLossPct', label: 'Daily loss limit', unit: '% of equity', help: 'New trading locks at this loss, until you unlock it the next day.', max: 10, step: 0.01 },
@@ -39,6 +39,7 @@ export default function RiskPage() {
       breakevenDistances: Object.fromEntries(f.getAll('stopMarket').map((m, i) => [String(m).trim().toUpperCase(), Number(f.getAll('breakeven')[i])] as const).filter(([m, v]) => m && v)),
       fixedLots: Object.fromEntries(f.getAll('stopMarket').map((m, i) => [String(m).trim().toUpperCase(), Number(f.getAll('lots')[i])] as const).filter(([m, v]) => m && v)),
       telegramRetest: f.get('telegramRetest') === 'on',
+      ownPictures: f.get('ownPictures') === 'on',
       blockedInstruments: String(f.get('blockedInstruments')).split(/[\s,]+/).filter(Boolean),
     };
     setBusy(true);
@@ -65,6 +66,8 @@ export default function RiskPage() {
         <div className="divide-y divide-line/60">
           <label className="flex items-start gap-3 px-5 py-4"><input type="checkbox" name="telegramRetest" defaultChecked={risk.telegramRetest} disabled={readOnly} className="mt-1 size-5 shrink-0 accent-sky" />
             <span><span className="font-medium">Telegram plans wait for the retest</span><span className="block text-dim">The price has to reach the area, a candle has to close back out of it, and the price has to return. Then the trade starts. A message that says “now” starts at once.</span></span></label>
+          <label className="flex items-start gap-3 px-5 py-4"><input type="checkbox" name="ownPictures" defaultChecked={risk.ownPictures} disabled={readOnly} className="mt-1 size-5 shrink-0 accent-sky" />
+            <span><span className="font-medium">Trade the pictures I send to my bot</span><span className="block text-dim">A chart with a long or short box waits for the area, a candle close and the retest, without asking first. When anything on it is not clear, the agent still asks.</span></span></label>
           <StopDistances risk={risk} readOnly={readOnly} issue={issues.stopDistances ?? issues.breakevenDistances ?? issues.fixedLots} />
           {FIELDS.map((x) => (
             <Row key={x.key} id={x.key} label={x.label} help={x.help} issue={issues[x.key]}>

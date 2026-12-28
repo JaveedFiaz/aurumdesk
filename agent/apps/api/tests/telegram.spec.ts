@@ -208,6 +208,28 @@ describe('messages', () => {
     expect((await signals()).map((s) => [s.version, s.status])).toEqual([[1, 'NEEDS_APPROVAL'], [1, 'NEEDS_APPROVAL']]);
   });
 
+  it('trades the pictures the owner sends to the bot without asking, only when that is on and all is clear', { timeout: 60_000 }, async () => {
+    await ready();
+    const chart = (name: string) => { const id = name.replaceAll('-', ''); tg.state.files[id] = readFileSync(new URL(`fixtures/${name}.jpg`, import.meta.url)); return { photo: [{ file_id: id, file_unique_id: id }] }; };
+    const own = async (id: number, name: string, more: object = {}) => { await ctx.db.query('SET session_replication_role = replica; TRUNCATE signal_events, approvals, signals CASCADE; SET session_replication_role = origin'); await deliver({ message: { message_id: id, date: now(), chat: ME, ...chart(name), ...more } }); return (await signals()).map((s) => [s.direction, s.status, s.retest]); };
+    await deliver({ message: { message_id: 1, date: now(), chat: ME, text: 'hi' } });
+    await allow(ME);
+    await ctx.db.query(`UPDATE settings SET risk = risk || '{"ownPictures":false}'`);
+    expect(await own(2, 'gold-dark')).toEqual([['SELL', 'NEEDS_APPROVAL', true]]);
+    // The retest applies to these pictures, whatever is chosen for other plans.
+    await ctx.db.query(`UPDATE settings SET risk = risk || '{"ownPictures":true,"telegramRetest":false}'`);
+    expect(await own(3, 'gold-dark')).toEqual([['SELL', 'PENDING', true]]);
+    expect((await signals())[0]).toMatchObject({ instrument: 'XAUUSD', entryType: 'LIMIT', entryMin: 4338.5, stopLoss: 4343.75, takeProfit: [4322.25] });
+    expect((await own(4, 'btc-two-plans')).map((s) => s[1])).toEqual(['PENDING', 'PENDING']); // "Need Retest & cc" is what the rule does.
+    expect((await own(5, 'gold-no-labels')).map((s) => s[1])).toEqual(['NEEDS_APPROVAL']);
+    expect((await own(6, 'gold-dark', { caption: 'only after the news' })).map((s) => s[1])).toEqual(['NEEDS_APPROVAL']);
+    expect((await own(7, 'gold-dark', { caption: 'gold sell now 4338.5 sl 4350 tp 4322.25' })).map((s) => s[1])).toEqual(['NEEDS_APPROVAL']);
+    expect(await own(8, 'gold-no-trade')).toEqual([]);
+    // A channel's picture still asks.
+    await deliver({ channel_post: { message_id: 9, date: now(), chat: VIP, ...chart('gold-dark') } });
+    expect((await signals()).map((s) => s.status)).toEqual(['NEEDS_APPROVAL']);
+  });
+
   it('waits a moment for a picture that cannot be downloaded, then uses the caption', async () => {
     await ready();
     tg.state.push({ channel_post: { message_id: 21, date: now(), chat: VIP, caption: BUY, photo: [{ file_id: 'x', file_unique_id: 'x' }] } });

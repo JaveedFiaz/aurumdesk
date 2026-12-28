@@ -7,7 +7,7 @@ import { HttpError } from '../errors.js';
 import { getSettings } from '../settings.js';
 import { TextReader } from '../chart/ocr.js';
 import { pictureType } from '../chart/read.js';
-import { FROM_PICTURE } from '../chart/signal.js';
+import { doubtsOfOwnPicture, FROM_PICTURE } from '../chart/signal.js';
 import type { AiOptions } from './ai.js';
 import { extract, extractPicture, type Extraction } from './extract.js';
 import { extractSpoken } from './speech.js';
@@ -233,7 +233,9 @@ export class SignalEngine {
 
   private async newTrade(c: Context, e: ExtractedEvent): Promise<void> {
     const levels = planned(c, e, levelsFrom(e));
-    const reasons = validate(levels, { risk: c.risk, ambiguities: e.ambiguities, confidence: e.extraction_confidence });
+    const own = isOwnPicture(c);
+    const reasons = validate(levels, { risk: c.risk, ambiguities: own ? doubtsOfOwnPicture(e.ambiguities, c.source.body ?? '') : e.ambiguities, confidence: e.extraction_confidence });
+    if (own) reasons.push({ level: 'NOTE', code: 'own_picture', message: 'Read from the picture you sent. It waits for the area, a candle close and the retest.' });
     reasons.push(...mediaNote(c));
     const leader = c.source.source === 'TELEGRAM' ? await leadingStream(c.tx) : null;
     if (leader) reasons.push({ level: 'REJECT', code: 'stream_leads', message: `${leader} is live, so the stream decides and not Telegram.` });
@@ -250,7 +252,7 @@ export class SignalEngine {
          confidence, status, status_reasons, extraction, dedupe_key, signalled_at, expires_at, retest)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
       [c.source.id, c.source.source, levels.instrument, levels.direction, levels.entryType, levels.entryMin, levels.entryMax, levels.stopLoss, levels.takeProfit,
-        e.timeframe, e.extraction_confidence, status, JSON.stringify(reasons), { extractor: c.extractor, event: e }, dedupeKey(levels), c.source.occurred_at, expires, needsRetest(c, e)]);
+        e.timeframe, e.extraction_confidence, status, JSON.stringify(reasons), { extractor: c.extractor, event: e }, dedupeKey(levels), c.source.occurred_at, expires, own || needsRetest(c, e)]);
     const id = rows[0]!.id;
     await this.record(c, id, 'NEW_TRADE', { levels, status, reasons });
     if (status === 'NEEDS_APPROVAL') await this.ask(c, id, reasons, e);
@@ -603,6 +605,8 @@ const needsRetest = (c: Context, e: ExtractedEvent) => asksRetest(c, e) || (isPl
 /** "Buy above 4328, cc needed" waits at its level. It is not an order to enter now, whatever the level's distance. */
 const planned = (c: Context, e: ExtractedEvent, l: SignalLevels): SignalLevels =>
   l.entryType === 'MARKET' && l.entryMin !== null && !NOW.test(c.source.body ?? '') && (asksRetest(c, e) || isPlan(c)) ? { ...l, entryType: asksRetest(c, e) ? 'STOP' : 'LIMIT' } : l;
+/** A chart the owner sent to the bot themselves, in a chat they allowed. Not a channel's, not a forwarded one, and not with "now". */
+const isOwnPicture = (c: Context) => c.risk.ownPictures && c.source.source === 'TELEGRAM' && c.source.channel_id.startsWith('inbox:') && c.source.revision === 0 && !!c.chart?.plans.length && !NOW.test(c.source.body ?? '');
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 /** Equal for two readings that say the same thing. Field order is fixed because the database does not keep it. */
 const eventKey = (e: ExtractedEvent) => JSON.stringify([e.event_type, dedupeKey(levelsFrom(e)), e.stop_to_breakeven, e.target_reached, e.close_percent, e.ambiguities]);

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { DEFAULT_RISK, type Source } from '@agent/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
@@ -198,6 +199,26 @@ describe('a plan from Telegram', () => {
     expect(await orders()).toMatchObject([{ type: 'LIMIT', price: 4310, stopLoss: 4301 }]);
     await link.move('XAUUSDm', 4309.5, 4309.7);
     expect(await open()).toMatchObject([{ entryPrice: 4310 }]);
+  });
+  it('on a picture the owner sent waits for the same steps, then trades', { timeout: 60_000 }, async () => {
+    await ctx.db.query('UPDATE settings SET risk = $1', [{ ...DEFAULT_RISK, ownPictures: true }]);
+    await engine.ingest({ source: 'TELEGRAM', channelId: 'inbox:555', channel: 'Private inbox', externalId: 'chart', text: '', media: { type: 'photo' }, picture: readFileSync(new URL('fixtures/gold-dark.jpg', import.meta.url)), occurredAt: new Date() });
+    await engine.drain();
+    await ctx.db.query("UPDATE signals SET signalled_at = signalled_at - interval '45 minutes'");
+    expect(await signal()).toMatchObject({ status: 'PENDING', direction: 'SELL', entryMin: 4338.5, timeframe: 'M5' });
+    const m5 = async (...all: [high: number, close: number][]) => {
+      const at = Math.floor(Date.now() / (5 * M)) * 5 * M;
+      link.candles['XAUUSDm 5m'] = [...all, [4331, 4330] as const].map(([high, close], i) => [at + (i - all.length) * 5 * M, 4330, high, 4329, close, 1]);
+      await retry(); await retry();
+    };
+    link.price('XAUUSDm', 4330, 4330.2);
+    await m5([4334, 4333], [4335, 4331]);
+    expect(await orders()).toEqual([]); // never in the area
+    await m5([4340, 4339.5], [4341, 4334]);
+    expect(await orders()).toMatchObject([{ type: 'LIMIT', price: 4338.5, stopLoss: 4347.5 }]);
+    expect(await open()).toEqual([]);
+    await link.move('XAUUSDm', 4338.7, 4338.9);
+    expect(await open()).toMatchObject([{ direction: 'SELL', entryPrice: 4338.5, stopLoss: 4347.5 }]);
   });
   it('without an order type is a plan too, unless it says "now"', async () => {
     await send('Gold buy 4320 SL 4315 TP 4340');

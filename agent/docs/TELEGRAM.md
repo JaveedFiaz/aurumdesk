@@ -70,3 +70,17 @@ WhatsApp, share it to Saved Messages or your bot, whichever the agent reads. The
 ## Check it
 
 Send a test, then look at **Live signals > All messages**.
+
+## Trade a picture you send yourself
+
+Send a chart with a long or short box to your bot, in the private chat you allowed. It is traded without asking, in this order:
+
+1. The price reaches the area.
+2. A candle closes back out of it.
+3. The price returns to the entry. Then the trade starts, with your own size and stop.
+
+The candle length is the one on the chart, otherwise 15 minutes. After 24 hours without an entry the picture expires (**Risk management**).
+
+The agent still asks when a price has no printed label, the market is not readable, the text and the chart disagree, the target is closer than your stop, or the chart says something it does not know, such as "wait for active". Pictures from channels and forwarded ones always ask. While Bullish Bull Master is live, pictures are refused, because the stream decides.
+
+Switch it off under **Risk management > Trade the pictures I send to my bot**.
