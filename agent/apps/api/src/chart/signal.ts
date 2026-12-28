@@ -10,9 +10,9 @@ const onlyMeasured = (names: string[]) => `No printed price was found for the ${
 /** What the retest rule already does, in the words traders write on charts. */
 const RETEST_RULE = /\bno\s+re-?test\s*,?\s*(?:=\s*)?no\s+trade\b|\b(?:(?:wait(?:ing)?\s+for|needs?|with|a?fter|on)\s+)?(?:a\s+)?(?:re-?test(?:ing)?|cc|candle\s+clos(?:e|ing))\b|\bwait\s+for\s+activ\w*/g;
 const PLAIN = new Set(['long', 'short', 'buy', 'sell', 'trade', 'entry', 'above', 'below', 'zone', 'area', 'limit', 'stop', 'target', 'and', 'or', 'at', 'the', 'to', 'from',
-  'resistance', 'support', 'supply', 'demand', 'trendline', 'order', 'block', 'fvg', 'position', 'setup', 'price', 'level', 'sl', 'tp', 'gold', 'xauusd', 'xau', 'usd', 'btc', 'btcusd', 'bitcoin']);
+  'resistance', 'support', 'supply', 'demand', 'trendline', 'order', 'block', 'fvg', 'position', 'setup', 'price', 'level', 'sl', 'tp', 'gold', 'xauusd', 'xau', 'usd', 'btc', 'btcusd', 'bitcoin', 'loss', 'take', 'profit', 'then', 'm', 'h', 'min', 'tf', 'timeframe']);
 /** True when the text on the chart asks for nothing but the retest rule. One word that is not known is enough for a no. */
-const onlyRetest = (text: string) => (normalize(text).replace(RETEST_RULE, ' ').match(/[\p{L}\p{M}]+/gu) ?? []).every((w) => PLAIN.has(w));
+export const onlyRetest = (text: string) => (normalize(text).replace(RETEST_RULE, ' ').match(/[\p{L}\p{M}]+/gu) ?? []).every((w) => PLAIN.has(w));
 /** The doubts that remain about a trade on a picture when the owner sent it to be traded with the retest rule. */
 export const doubtsOfOwnPicture = (doubts: string[], caption = '', ownStop = false): string[] => [
   // With a stop distance of the owner's own, the stop on the picture is not used, so it need not be exact.

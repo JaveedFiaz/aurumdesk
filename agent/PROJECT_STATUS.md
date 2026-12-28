@@ -29,7 +29,7 @@ Asked for by the owner, who has no computer: follow a public price, corrected by
 
 | Check | Result |
 |---|---|
-| API, engine, rules, database and stream tests | 506 passed |
+| API, engine, rules, database and stream tests | 510 passed |
 | Browser tests, one of them for this page on a phone screen | 4 passed |
 
 **Not tested:** a comparison with the owner's Exness app, and a trade while the gold market is open.

@@ -8,13 +8,13 @@ import { HttpError } from '../errors.js';
 import { getSettings } from '../settings.js';
 import { TextReader } from '../chart/ocr.js';
 import { pictureType } from '../chart/read.js';
-import { doubtsOfOwnPicture, FROM_PICTURE } from '../chart/signal.js';
+import { doubtsOfOwnPicture, FROM_PICTURE, onlyRetest } from '../chart/signal.js';
 import type { AiOptions } from './ai.js';
 import { extract, extractPicture, type Extraction } from './extract.js';
 import { extractSpoken } from './speech.js';
 import { leadingStream, leads } from '../youtube/store.js';
 import { actionsOf } from '../paper/sim.js';
-import { mentionsTrading } from './rules.js';
+import { HEDGED, mentionsTrading } from './rules.js';
 import { findSignals, levelsOf, loadPicture, OPEN, type StoredSignal } from './store.js';
 import { dedupeKey, tradeKey, expiryOf, LIMIT_CODES, limitReasons, statusFor, validate } from './validate.js';
 
@@ -235,7 +235,10 @@ export class SignalEngine {
   private async newTrade(c: Context, e: ExtractedEvent): Promise<void> {
     const levels = planned(c, e, levelsFrom(e));
     const own = isOwnPicture(c);
-    const reasons = validate(levels, { risk: c.risk, ambiguities: own ? doubtsOfOwnPicture(e.ambiguities, c.source.body ?? '', stopPlan(levels, c.risk.stopDistances).own) : e.ambiguities, confidence: e.extraction_confidence });
+    const doubts = own ? doubtsOfOwnPicture(e.ambiguities, c.source.body ?? '', stopPlan(levels, c.risk.stopDistances).own) : doubtsOfOwnText(c, e);
+    // Each doubt lowered the certainty, so one that the owner's rules answer gives it back.
+    const confidence = Math.max(e.extraction_confidence, Math.min(0.95, Math.round((e.extraction_confidence + 0.2 * Math.max(0, e.ambiguities.length - doubts.length)) * 100) / 100));
+    const reasons = validate(levels, { risk: c.risk, ambiguities: doubts, confidence });
     if (own) reasons.push({ level: 'NOTE', code: 'own_picture', message: 'Read from the picture you sent. It waits for the area, a candle close and the retest.' });
     reasons.push(...mediaNote(c));
     const leader = c.source.source === 'TELEGRAM' ? await leadingStream(c.tx) : null;
@@ -253,7 +256,7 @@ export class SignalEngine {
          confidence, status, status_reasons, extraction, dedupe_key, signalled_at, expires_at, retest)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
       [c.source.id, c.source.source, levels.instrument, levels.direction, levels.entryType, levels.entryMin, levels.entryMax, levels.stopLoss, levels.takeProfit,
-        e.timeframe, e.extraction_confidence, status, JSON.stringify(reasons), { extractor: c.extractor, event: e }, dedupeKey(levels), c.source.occurred_at, expires, own || needsRetest(c, e)]);
+        e.timeframe, confidence, status, JSON.stringify(reasons), { extractor: c.extractor, event: e }, dedupeKey(levels), c.source.occurred_at, expires, own || needsRetest(c, e)]);
     const id = rows[0]!.id;
     await this.record(c, id, 'NEW_TRADE', { levels, status, reasons });
     if (status === 'NEEDS_APPROVAL') await this.ask(c, id, reasons, e);
@@ -605,7 +608,11 @@ const isPlan = (c: Context) => c.risk.telegramRetest && c.source.source === 'TEL
 const needsRetest = (c: Context, e: ExtractedEvent) => asksRetest(c, e) || (isPlan(c) && !NOW.test(c.source.body ?? ''));
 /** "Buy above 4328, cc needed" waits at its level. It is not an order to enter now, whatever the level's distance. */
 const planned = (c: Context, e: ExtractedEvent, l: SignalLevels): SignalLevels =>
-  l.entryType === 'MARKET' && l.entryMin !== null && !NOW.test(c.source.body ?? '') && (asksRetest(c, e) || isPlan(c)) ? { ...l, entryType: asksRetest(c, e) ? 'STOP' : 'LIMIT' } : l;
+  l.entryType === 'MARKET' && l.entryMin !== null && !NOW.test(c.source.body ?? '') && (asksRetest(c, e) || isPlan(c)) ? { ...l, entryType: asksRetest(c, e) && !isOwnText(c) ? 'STOP' : 'LIMIT' } : l;
+/** A plan the owner wrote to the bot themselves. "After retest" is their own rule: the area, a candle close out of it, and the return. */
+const isOwnText = (c: Context) => isPlan(c) && c.source.channel_id.startsWith('inbox:') && !c.source.raw.media;
+/** Asking for nothing but that rule is no reason to ask back. Any other word still is. */
+const doubtsOfOwnText = (c: Context, e: ExtractedEvent) => (isOwnText(c) && onlyRetest(c.source.body ?? '') ? e.ambiguities.filter((a) => a !== HEDGED) : e.ambiguities);
 /** A chart the owner sent to the bot themselves, in a chat they allowed. Not a channel's, not a forwarded one, and not with "now". */
 const isOwnPicture = (c: Context) => c.risk.ownPictures && c.source.source === 'TELEGRAM' && c.source.channel_id.startsWith('inbox:') && c.source.revision === 0 && !!c.chart?.plans.length && !NOW.test(c.source.body ?? '');
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);

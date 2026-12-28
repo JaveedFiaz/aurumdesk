@@ -30,6 +30,7 @@ const NOISE = [
 ];
 
 const HEDGE = /\b(?:if|unless|might|may|could|would|should we|maybe|perhaps|possible|possibly|potential|potentially|looking (?:for|to|at)|watch(?:ing)?|waiting|wait for|wait until|wait|consider(?:ing)?|thinking|plan(?:ning)?|expect(?:ing)?|prefer|bias|likely|only (?:after|when|above|below)|on (?:a )?(?:break|retest|confirmation)|after (?:a )?(?:break|retest|confirmation)|once|idea|re-?tests?|candle (?:close|closing|closes)|need cc|cc)\b|\?|\b(?:buy|sell|long|short|entry)\b[^\d\n]{0,15}\b(?:above|below|over|under)\s+\d/;
+export const HEDGED = 'The wording is conditional or uncertain.';
 const NEGATED = /\b(?:do not|don't|dont|never|no need to|not (?:to )?|avoid|stop)\s+(?:\w+\s+){0,2}?(?:buy|buying|sell|selling|long|short|enter|close|closing|cancel|move|exit|take|trade)\b|\bno (?:trades?|entry|buy|sell)\b/;
 const PAST = /\b(?:was|were|had|yesterday|last (?:week|night|month)|bought|sold|results?|recap|earlier)\b/;
 /** Words that suggest the trade described is finished or already managed. */
@@ -147,7 +148,7 @@ function readTrade(text: string): ExtractedEvent {
   const setup = text.split(/[\n.!;](?=\s|$)/).filter((c) => !new RegExp(`(?:\\bmove\\b|\\bclose\\b|\\bsecure\\b|${SL}).*\\b(?:after|when|once)\\s+(?:${TP})|\\b(?:after|when|once)\\s+(?:${TP}).*(?:${SL}|\\bclose\\b|\\bsecure\\b)`).test(c)).join('\n');
   if (new RegExp(`(?:${SL}|${TP})[^\\d\\n]*\\b(?:below|above|under|over|near)\\b\\s*${NUM}`).test(text)) e.ambiguities.push('A price is given as "above" or "below", not exactly.');
   if (OVER.test(setup)) e.ambiguities.push('The message may describe a trade that is already over.');
-  if (HEDGE.test(setup)) e.ambiguities.push('The wording is conditional or uncertain.');
+  if (HEDGE.test(setup)) e.ambiguities.push(HEDGED);
   if (NEGATED.test(setup)) e.ambiguities.push('The message also says not to trade.');
   return finish(e);
 }

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { DEFAULT_RISK, type Source } from '@agent/shared';
+import sharp from 'sharp';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { SignalEngine } from '../src/signals/engine.js';
@@ -219,6 +220,47 @@ describe('a plan from Telegram', () => {
     expect(await open()).toEqual([]);
     await link.move('XAUUSDm', 4338.7, 4338.9);
     expect(await open()).toMatchObject([{ direction: 'SELL', entryPrice: 4338.5, stopLoss: 4347.5 }]);
+  });
+  it('in the words of the owner, "after retest", is not asked about and never sells before the return', async () => {
+    const own = async (text: string) => { await send(text, { channel: 'inbox:555' }); return signal(); };
+    await ctx.db.query('UPDATE settings SET risk = $1', [{ ...DEFAULT_RISK, stopDistances: { XAUUSD: 10 } }]);
+    expect(await own('Gold sell 4310.5 after candle close and retest\nSL 4320.5\nTP 4290\nM5')).toMatchObject({ status: 'PENDING', retest: true, entryType: 'LIMIT', entryMin: 4310.5, stopLoss: 4320.5, takeProfit: [4290], timeframe: 'M5' });
+    await ctx.db.query("UPDATE signals SET signalled_at = signalled_at - interval '45 minutes'");
+    const m5 = async (bid: number, ...all: [high: number, low: number, close: number][]) => {
+      const at = Math.floor(Date.now() / (5 * M)) * 5 * M;
+      link.candles['XAUUSDm 5m'] = [...all, [bid, bid, bid] as const].map(([high, low, close], i) => [at + (i - all.length) * 5 * M, close, high, low, close, 1]);
+      await link.move('XAUUSDm', bid, bid + 0.2);
+      await retry(); await retry();
+    };
+    await m5(4308, [4318, 4312, 4314]);
+    expect([await orders(), await open()]).toEqual([[], []]); // through the level, but no candle has closed below it
+    await m5(4307, [4318, 4312, 4314], [4314, 4306, 4307]);
+    expect(await open()).toEqual([]); // closed below it, and not back yet
+    await link.move('XAUUSDm', 4310.6, 4310.8);
+    expect(await open()).toMatchObject([{ direction: 'SELL', entryPrice: 4310.5, stopLoss: 4320.5 }]);
+  });
+  it('on a picture whose small printed stop cannot be read is not asked about when the owner has a stop distance', { timeout: 60_000 }, async () => {
+    const covered = await sharp(readFileSync(new URL('fixtures/gold-wide.jpg', import.meta.url))).composite([{ input: { create: { width: 87, height: 24, channels: 3, background: '#fff' } }, left: 1193, top: 246 }]).jpeg({ quality: 90 }).toBuffer();
+    for (const [i, stopDistances, status] of [[1, { XAUUSD: 10 }, 'PENDING'], [2, {}, 'NEEDS_APPROVAL']] as const) {
+      await ctx.db.query('SET session_replication_role = replica; TRUNCATE signal_events, approvals, signals CASCADE; SET session_replication_role = origin');
+      await ctx.db.query('UPDATE settings SET risk = $1', [{ ...DEFAULT_RISK, ownPictures: true, stopDistances }]);
+      await engine.ingest({ source: 'TELEGRAM', channelId: 'inbox:555', channel: 'Private inbox', externalId: `covered${i}`, text: '', media: { type: 'photo' }, picture: covered, occurredAt: new Date() });
+      await engine.drain();
+      expect(await signal()).toMatchObject({ status, instrument: 'XAUUSD', direction: 'SELL', entryMin: 3583.68, takeProfit: [3567.09] });
+    }
+  });
+  it('of the owner can hold both sides of a chart, each with its own prices', async () => {
+    await ctx.db.query('UPDATE settings SET risk = $1', [{ ...DEFAULT_RISK, stopDistances: { XAUUSD: 10 } }]);
+    await send('Gold buy 3605 after retest\nSL 3595\nTP 3625\nM5\n\nGold sell 3583.68 after retest\nSL 3593.68\nTP 3563.68\nM5', { channel: 'inbox:555' });
+    const both = (await listSignals(ctx.db, { limit: 5 })).sort((a, b) => a.direction!.localeCompare(b.direction!));
+    const same = { status: 'PENDING', instrument: 'XAUUSD', retest: true, entryType: 'LIMIT', timeframe: 'M5' };
+    expect(both).toMatchObject([{ ...same, direction: 'BUY', entryMin: 3605, stopLoss: 3595, takeProfit: [3625] }, { ...same, direction: 'SELL', entryMin: 3583.68, stopLoss: 3593.68, takeProfit: [3563.68] }]);
+    expect(both).toHaveLength(2);
+  });
+  it('of the owner with any other condition still asks, and so does a channel', async () => {
+    const status = async (text: string, channel: string) => { await ctx.db.query('SET session_replication_role = replica; TRUNCATE signal_events, approvals, signals CASCADE; SET session_replication_role = origin'); await send(text, { channel }); return (await signal())!.status; };
+    const plan = 'Gold sell 4310.5 after retest SL 4315 TP 4290';
+    expect([await status(plan, 'inbox:555'), await status(plan, 'vip'), await status(`${plan} only if news is good`, 'inbox:555'), await status(`maybe ${plan}`, 'inbox:555')]).toEqual(['PENDING', 'NEEDS_APPROVAL', 'NEEDS_APPROVAL', 'NEEDS_APPROVAL']);
   });
   it('without an order type is a plan too, unless it says "now"', async () => {
     await send('Gold buy 4320 SL 4315 TP 4340');

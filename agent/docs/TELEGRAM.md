@@ -84,3 +84,18 @@ The candle length is the one on the chart, otherwise 15 minutes. After 24 hours 
 The agent still asks when a price has no printed label, the market is not readable, the text and the chart disagree, the target is closer than your stop, or the chart says something it does not know, such as "wait for active". Pictures from channels and forwarded ones always ask. While Bullish Bull Master is live, pictures are refused, because the stream decides.
 
 Switch it off under **Risk management > Trade the pictures I send to my bot**.
+
+## A plan in your own words
+
+Write to your bot like this. `M5` is the candle length, and without it 15 minutes are used.
+
+```
+Gold sell 3583.68 after retest
+SL 3593.68
+TP 3567.09
+M5
+```
+
+Nothing is placed ahead of time. The price has to reach the level, a candle has to close out of it, and the price has to
+come back. Only then the trade opens. In your own chat with the bot "after retest" and "after candle close and retest" are not asked about.
+Any other condition, such as "if" or "maybe", still is.
