@@ -1,4 +1,4 @@
-import type { Candle } from '@agent/shared';
+import type { Candle, MarketInterval } from '@agent/shared';
 
 /** Where the owner has moved the chart to. Candle widths are in pixels, `shift` counts candles back from the newest. */
 export interface Camera {
@@ -62,6 +62,14 @@ const M = 60_000, H = 60 * M, D = 24 * H;
 const STEPS = [M, 2 * M, 5 * M, 10 * M, 15 * M, 30 * M, H, 2 * H, 4 * H, 6 * H, 12 * H, D, 2 * D, 7 * D, 14 * D, 28 * D, 91 * D, 364 * D];
 /** The shortest usual time step that leaves room for its labels. */
 export const timeStep = (candle: number, width: number): number => STEPS.find((s) => s >= candle && (s / candle) * width >= 84) ?? 364 * D;
+const LENGTH: Record<MarketInterval, number> = { '1m': M, '5m': 5 * M, '15m': 15 * M, '1h': H, '4h': 4 * H, '1d': D };
+/** Time until the newest candle closes, such as "04:32" or "3:04:32". Null when it closed and no new one started: the market rests. */
+export function closesIn(opened: number, interval: MarketInterval, now: number): string | null {
+  const left = Math.min(LENGTH[interval], opened + LENGTH[interval] - now);
+  if (left < -5000) return null;
+  const s = Math.max(0, Math.ceil(left / 1000)), two = (n: number) => String(n).padStart(2, '0'), h = Math.floor(s / 3600);
+  return `${h ? `${h}:` : ''}${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
+}
 /** Even prices for the lines across the chart. */
 export function priceLines(lo: number, hi: number, about: number): number[] {
   const raw = (hi - lo) / about;

@@ -6,7 +6,7 @@ import { useAgent } from '../session';
 import { amount } from '../ui';
 import { change, COLOR, last, pct, priceText, useCandles } from './data';
 import { AXIS, FOOT, useGestures, type Cross } from './gestures';
-import { camera, goHome, hold, HOME, indexAt, isAway, priceLines, rest, timeStep, zoom } from './view';
+import { camera, closesIn, goHome, hold, HOME, indexAt, isAway, priceLines, rest, timeStep, zoom } from './view';
 import { Canvas, Count, DIM, ease, DOWN, INK, MONO, mix, UP, WARN, type Frame } from './canvas';
 
 const GREEN = '#3df0a0', ROSE = '#ff7ac6';
@@ -82,8 +82,9 @@ export function LiveChart({ market: m, plan, interval, onInterval, source, signa
     const xTime = (time: number) => { const i = indexAt(all, time); return i < 0 ? null : x(i); };
     c.textBaseline = 'middle'; c.font = `500 11px ${MONO}`;
 
+    const timer = closesIn(now[0], interval, Date.now());
     c.strokeStyle = '#14212a'; c.lineWidth = 1; c.fillStyle = DIM; c.textAlign = 'left';
-    for (const p of priceLines(v.lo - (v.hi - v.lo) * 0.18, v.hi, Math.max(3, body / 62))) { const Y = Math.round(y(p)) + 0.5; if (Y > plotH - 4 || Y < 4) continue; c.beginPath(); c.moveTo(0, Y); c.lineTo(plotW, Y); c.stroke(); if (Math.abs(y(v.price) - Y) > 18) c.fillText(priceText(p), plotW + 9, Y); }
+    for (const p of priceLines(v.lo - (v.hi - v.lo) * 0.18, v.hi, Math.max(3, body / 62))) { const Y = Math.round(y(p)) + 0.5; if (Y > plotH - 4 || Y < 4) continue; c.beginPath(); c.moveTo(0, Y); c.lineTo(plotW, Y); c.stroke(); if (Y - y(v.price) < -18 || Y - y(v.price) > (timer ? 34 : 18)) c.fillText(priceText(p), plotW + 9, Y); }
     c.save(); c.beginPath(); c.rect(0, 0, plotW, h); c.clip();
     c.textAlign = 'center';
     const every = timeStep(length, S), zone = new Date(now[0]).getTimezoneOffset() * 60_000;
@@ -177,7 +178,7 @@ export function LiveChart({ market: m, plan, interval, onInterval, source, signa
       c.strokeStyle = s.color; c.lineWidth = 1.5; c.beginPath(); c.moveTo(X, Y); c.lineTo(X, end); c.stroke();
       c.beginPath(); c.arc(X, Y, 3.4, 0, 7); c.fillStyle = '#fff'; c.fill(); tag(c, Math.max(28, Math.min(plotW - 28, X)), end, s.text, s.color);
     }
-    const Y = y(v.price), seen = Y > 0 && Y < plotH, color = now[4] >= now[1] ? UP : DOWN;
+    const Y = y(v.price), color = now[4] >= now[1] ? UP : DOWN;
     c.setLineDash([5, 5]); c.strokeStyle = color; c.globalAlpha = 0.7; c.lineWidth = 1; c.beginPath(); c.moveTo(0, Y); c.lineTo(plotW, Y); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
     const beat = (t * 0.8) % 1; c.beginPath(); c.arc(x(n - 1), Y, 3 + beat * 12, 0, 7); c.strokeStyle = color; c.globalAlpha = 1 - beat; c.stroke(); c.globalAlpha = 1;
     // The cross hair, with the numbers of its candle.
@@ -190,9 +191,10 @@ export function LiveChart({ market: m, plan, interval, onInterval, source, signa
       (wide ? [`${parts.join('  ')}  ${pct((q[4] / q[1] - 1) * 100)}`] : [parts.slice(0, 2).join('  '), parts.slice(2).join('  ')]).forEach((t2, j) => label(c, 8, 14 + j * 21, t2, q[4] >= q[1] ? UP : DOWN));
     }
     c.restore();
-    const price = (p: number, Y2: number, paint: string) => { c.fillStyle = paint; c.beginPath(); c.roundRect(plotW + 3, Y2 - 12, AXIS - 5, 24, 4); c.fill(); c.fillStyle = '#05090c'; c.textAlign = 'center'; c.font = `700 11.5px ${MONO}`; c.fillText(priceText(p), plotW + 3 + (AXIS - 5) / 2, Y2 + 0.5); };
+    const price = (p: number, Y2: number, paint: string, below: string | null = null) => { c.fillStyle = paint; c.beginPath(); c.roundRect(plotW + 3, Y2 - 12, AXIS - 5, below ? 40 : 24, 4); c.fill(); c.fillStyle = '#05090c'; c.textAlign = 'center'; c.font = `700 11.5px ${MONO}`; c.fillText(priceText(p), plotW + 3 + (AXIS - 5) / 2, Y2 + 0.5); if (below) { c.font = `600 11px ${MONO}`; c.fillText(below, plotW + 3 + (AXIS - 5) / 2, Y2 + 16.5); } };
     // The price stays readable at the edge when the chart is moved away from it.
-    price(v.price, seen ? Y : Y <= 0 ? 13 : plotH - 13, color);
+    // Below it, the time until this candle closes.
+    price(v.price, Math.min(plotH - (timer ? 29 : 13), Math.max(13, Y)), color, timer);
     if (at) { const Yc = Math.min(plotH, Math.max(0, at.y)); price(v.lo + (1 - (Yc - 8) / (body - 8)) * (v.hi - v.lo), Yc, '#c9d8e1'); }
   }, [m, all, older, interval, signals, trades, zones, lines, plan, drawings, figures, currency]);
 
