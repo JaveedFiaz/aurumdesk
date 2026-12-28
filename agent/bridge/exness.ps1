@@ -45,6 +45,11 @@ if ($LASTEXITCODE -ne 0) {
   & $own -m pip install --quiet --disable-pip-version-check 'MetaTrader5==5.0.6231'
   if ($LASTEXITCODE -ne 0) { Stop-With 'The MetaTrader package could not be installed. Check the internet and run this file again.' }
 }
+# With several MetaTrader 5 on one PC, the one from Exness is used.
+if (-not $env:MT5_PATH) {
+  $exness = Get-ChildItem -Path $env:ProgramFiles -Directory -Filter '*EXNESS*' -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName 'terminal64.exe' } | Where-Object { Test-Path $_ } | Select-Object -First 1
+  if ($exness) { $env:MT5_PATH = $exness }
+}
 $file = Join-Path $folder 'exness_prices.py'
 [IO.File]::WriteAllText($file, $program)
 & $own $file
