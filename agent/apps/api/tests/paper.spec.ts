@@ -257,6 +257,39 @@ describe('a plan from Telegram', () => {
     expect(both).toMatchObject([{ ...same, direction: 'BUY', entryMin: 3605, stopLoss: 3595, takeProfit: [3625] }, { ...same, direction: 'SELL', entryMin: 3583.68, stopLoss: 3593.68, takeProfit: [3563.68] }]);
     expect(both).toHaveLength(2);
   });
+  it('of the owner is read the same however it is typed or pasted', async () => {
+    await ctx.db.query('UPDATE settings SET risk = $1', [{ ...DEFAULT_RISK, stopDistances: { XAUUSD: 10 } }]);
+    const sell = 'Gold sell 3583.68 after retest\nSL 3593.68\nTP 3563.68\nM5', both = `Gold buy 3605 after retest\nSL 3595\nTP 3625\nM5\n\n${sell}`;
+    const ways = [sell, sell.replace(/\n/g, ' '), sell.replace('TP', 'T P'), sell.replace('TP', 'Profit'), sell.replace('TP', 'TP 1:2'), sell.replace('TP', 'Target (1:2)'), sell.replace('\nM5', ' trade\nM5'), sell.replace('\nM5', '\nSignal M5'),
+      sell.replace('\nM5', ' (1:2)\nM5'), sell.replace('\nM5', '\nRR 1:2\nM5'), sell.replace('TP ', 'TP +'), sell.replace('TP ', 'TP+ '), sell.replace('\nM5', ' points\nM5'), sell.replace('\nM5', '%\nM5'), sell.replace('\nM5', 'x\nM5'), `${both} `, sell.replace('after retest', 'when candle closes below and retest'), `${sell} only after retest`, both, both.replace(/\n+/g, ' '), both.replace(/\n/g, '\u2028')];
+    for (const text of ways) {
+      await ctx.db.query('SET session_replication_role = replica; TRUNCATE signal_events, approvals, signals CASCADE; SET session_replication_role = origin');
+      await send(text, { channel: 'inbox:555' });
+      const found = (await listSignals(ctx.db, { limit: 5 })).map((x) => [x.direction, x.status, x.entryMin, x.stopLoss, x.takeProfit.join(), x.timeframe, ...x.reasons.map((r) => r.message)].join(' ')).sort();
+      expect(found, text).toEqual([...(text.includes('buy') ? ['BUY PENDING 3605 3595 3625 M5'] : []), 'SELL PENDING 3583.68 3593.68 3563.68 M5']);
+    }
+  });
+  it('of the owner is not held up by an older one that was never approved', async () => {
+    const list = async () => (await listSignals(ctx.db, { limit: 9 })).map((x) => [x.direction, x.entryMin, x.status, x.reasons.map((r) => r.code).join()].join(' ')).sort();
+    await ctx.db.query('UPDATE settings SET risk = $1', [{ ...DEFAULT_RISK, stopDistances: { XAUUSD: 10 } }]);
+    const own = (text: string) => send(text, { channel: 'inbox:555' });
+    await own('maybe gold sell 3590 sl 3595 tp 3567');
+    await own('Gold buy 3605 after retest SL 3595 TP 3625');
+    expect(await list()).toEqual(['BUY 3605 PENDING older_waiting', 'SELL 3590 NEEDS_APPROVAL ambiguous,newer_plan']);
+    // The same plan again, now clearly: one trade, not two.
+    await own('Gold sell 3590 after retest sl 3595 tp 3567');
+    expect(await list()).toEqual(['BUY 3605 PENDING older_waiting', 'SELL 3590 CANCELLED ambiguous,newer_plan,newer_plan', 'SELL 3590 PENDING older_waiting']);
+    // A sell above the buy is not the other side of the same chart.
+    await own('Gold sell 3620 after retest sl 3630 tp 3590');
+    expect((await list()).filter((x) => x.includes('conflict'))).toHaveLength(2);
+  });
+  it('of the owner can be sent again in full after one side was not understood', async () => {
+    await ctx.db.query('UPDATE settings SET risk = $1', [{ ...DEFAULT_RISK, stopDistances: { XAUUSD: 10 } }]);
+    const both = (tp: string) => send(`Gold buy 3605 after retest\nSL 3595\nTP 3625\nM5\n\nGold sell 3583.68 after retest\nSL 3593.68\n${tp} 3563.68\nM5`, { channel: 'inbox:555' });
+    await both('??');
+    await both('TP');
+    expect((await listSignals(ctx.db, { limit: 9 })).map((x) => [x.direction, x.status].join(' ')).sort()).toEqual(['BUY PENDING', 'BUY REJECTED', 'SELL NEEDS_APPROVAL', 'SELL PENDING']);
+  });
   it('of the owner with any other condition still asks, and so does a channel', async () => {
     const status = async (text: string, channel: string) => { await ctx.db.query('SET session_replication_role = replica; TRUNCATE signal_events, approvals, signals CASCADE; SET session_replication_role = origin'); await send(text, { channel }); return (await signal())!.status; };
     const plan = 'Gold sell 4310.5 after retest SL 4315 TP 4290';

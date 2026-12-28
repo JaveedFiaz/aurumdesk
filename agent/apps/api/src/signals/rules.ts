@@ -10,7 +10,7 @@ import { hasOtherScript, normalize, numbersIn } from './normalize.js';
 
 const NUM = '\\d+(?:\\.\\d+)?';
 const SL = "stop\\s*-?\\s*loss(?:es)?|s\\s?[./]\\s?l\\b\\.?|\\bsl\\b|\\bstops?\\b";
-const TP = "take\\s*-?\\s*profits?|t\\.p\\.?|\\btps?(?=\\s*\\d|\\b)|\\btargets?(?=\\s*\\d|\\b)|\\btgts?(?=\\s*\\d|\\b)";
+const TP = "take\\s*-?\\s*profits?|t[. ]p\\b\\.?|\\bprofit(?=\\s*[:=@-]?\\s*\\d{3})|\\btps?(?=\\s*\\d|\\b)|\\btargets?(?=\\s*\\d|\\b)|\\btgts?(?=\\s*\\d|\\b)";
 const ORDINAL = '(?:first|second|third|fourth|fifth|final|last|next|1st|2nd|3rd|4th|5th)';
 const BE = "break\\s*-?\\s*even|\\bb\\.?e\\b|\\bentry(?: price| point| level)?\\b|cost price|\\bcost\\b";
 const DIRECTION = /\b(buy|buying|long|sell|selling|short)\b(?!\s*(?:term|side|sellers|liquidity|pressure|volume|zone\b(?!\s*:?\s*\d)))(?:\s*-?\s*(limit|stop(?!\s*-?\s*loss))\b)?/g;
@@ -24,7 +24,9 @@ const NOISE = [
   /\b\d{1,2}[/.-]\d{1,2}[/.-](?:20)?\d{2}\b/g,
   /\+\s?\d+(?:\.\d+)?/g,
   /\b\d{1,2}:\d{2}(?:\s?[ap]m)?\b/g,
-  new RegExp(`${NUM}\\s*(?:lots?\\b|%|percent\\b|x\\b|hours?\\b|hrs?\\b|minutes?\\b|mins?\\b|trades?\\b|positions?\\b|entries\\b|signals?\\b|members?\\b)`, 'g'),
+  // The ratio in "TP 1:2 4323", which is followed by the price itself.
+  /(?<=\b(?:tps?|targets?|profit)\s?[(:=]?\s?)1\s?:\s?\d(?=[\s)=:@-]+\d{3})/g,
+  new RegExp(`(?<![\\d.])${NUM}[^\\S\\n]*(?:lots?\\b|%|percent\\b|x\\b|hours?\\b|hrs?\\b|minutes?\\b|mins?\\b|trades?\\b|positions?\\b|entries\\b|signals?\\b|members?\\b)`, 'g'),
   /\blots?\s*(?:size)?\s*[:=]?\s*\d+(?:\.\d+)?/g,
   /#\s?\d+/g,
 ];
@@ -45,8 +47,13 @@ const blank = (event_type: EventType): ExtractedEvent => ({
 
 const side = (word: string): 'BUY' | 'SELL' => (/^(?:buy|long)/.test(word) ? 'BUY' : 'SELL');
 const unique = <T>(xs: T[]) => [...new Set(xs)];
-/** Replaces with spaces, so every index still points at the same place. */
-const erase = (s: string, re: RegExp) => s.replace(re, (m) => ' '.repeat(m.length));
+const LABELLED = new RegExp(`(?:${SL}|${TP}|\\bentry\\b)\\s*[:=@-]?\\s*$`);
+/** Replaces with spaces, so every index still points at the same place. A price right after its label stays: "TP 4323 trade". */
+const erase = (s: string, re: RegExp) => s.replace(re, (m, ...rest) => {
+  const price = /^\d{3,}(?:\.\d+)?(?=[^\S\n]*(?:x|trades?|positions?|entries|signals?|members?)$)/.exec(m)?.[0] ?? '';
+  const at = rest.find((x): x is number => typeof x === 'number')!;
+  return price && LABELLED.test(s.slice(0, at)) ? price + ' '.repeat(m.length - price.length) : ' '.repeat(m.length);
+});
 
 function finish(e: ExtractedEvent): ExtractedEvent {
   e.ambiguities = unique(e.ambiguities);
@@ -62,6 +69,16 @@ export function timeframeOf(text: string): string | null {
   return minutes ? `M${minutes}` : hours ? `H${hours}` : m[5] === 'daily' ? 'D1' : 'W1';
 }
 
+const FIRST_PRICE = new RegExp(`\\b(?:buy|sell|long|short)\\b[^\\d\\n]*(\\d{3,}(?:\\.\\d+)?)`);
+const LABELLED_PRICE = new RegExp(`((?:${SL}|${TP})[^\\S\\n]*[:=@-]?[^\\S\\n]*)(\\+?)([^\\S\\n]*)(\\d{3,}(?:\\.\\d+)?)(\\s*(?:%|(?:lots?|x|mins?|minutes?|hours?|hrs?|points?|pips?|pts?|percent)\\b))?`, 'g');
+/** A stop or target close to the entry is a price, whatever is written around it: "sell 3583 tp +3563 points". */
+function withoutUnits(text: string): string {
+  const entry = Number(FIRST_PRICE.exec(text)?.[1]);
+  if (!entry) return text;
+  return text.replace(LABELLED_PRICE, (whole, label: string, plus: string, gap: string, price: string, unit = '') => (
+    Math.abs(Number(price) - entry) > entry * 0.1 ? whole : `${label}${' '.repeat(plus.length)}${gap}${price}${unit.replace(/\S/g, ' ')}`));
+}
+
 interface Levels { entry: number[]; stop: number[]; targets: number[]; pips: Set<'stop' | 'targets'>; ambiguities: string[] }
 
 /** Assigns every price to the label written before it: "sl 4315 tp 4325 4330". */
@@ -69,6 +86,7 @@ function readLevels(source: string): Levels {
   const out: Levels = { entry: [], stop: [], targets: [], pips: new Set(), ambiguities: [] };
   let text = source;
   for (const m of findInstruments(text)) text = text.slice(0, m.index) + ' '.repeat(m.length) + text.slice(m.index + m.length);
+  text = withoutUnits(text);
   for (const re of [...NOISE, TIMEFRAME]) text = erase(text, re);
 
   text = text.replace(CORRECTION, (whole, _old: string, corrected: string) => {
@@ -158,9 +176,15 @@ function splitSetups(text: string): string[] {
   const starts: { index: number; key: string }[] = [];
   let offset = 0;
   for (const line of text.split('\n')) {
-    const dir = [...line.matchAll(DIRECTION)][0];
-    const instrument = findInstruments(line)[0];
-    if (dir && instrument) starts.push({ index: offset, key: `${side(dir[1]!)} ${instrument.symbol}` });
+    const dirs = [...line.matchAll(DIRECTION)], names = findInstruments(line);
+    // Line breaks are lost in some copies: "gold buy 4320 sl 4310 tp 4340 gold sell 4300 sl 4310 tp 4280".
+    const pairs = dirs.length > 1 ? names.flatMap((n) => {
+      const d = dirs.find((x) => /^\s*$/.test(line.slice(Math.min(n.index + n.length, x.index + x[0].length), Math.max(n.index, x.index))));
+      return d ? [{ index: offset + Math.min(n.index, d.index), key: `${side(d[1]!)} ${n.symbol}` }] : [];
+    }) : [];
+    const whole = pairs.length > 1 && pairs.length === dirs.length && pairs.every((p, i) => new RegExp(`(?:${SL})[^]*(?:${TP})|(?:${TP})[^]*(?:${SL})`).test(text.slice(p.index, pairs[i + 1]?.index)));
+    if (whole) starts.push(...pairs);
+    else if (dirs[0] && names[0]) starts.push({ index: offset, key: `${side(dirs[0][1]!)} ${names[0].symbol}` });
     offset += line.length + 1;
   }
   if (unique(starts.map((s) => s.key)).length < 2) return [text];

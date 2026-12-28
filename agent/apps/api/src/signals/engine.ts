@@ -8,7 +8,7 @@ import { HttpError } from '../errors.js';
 import { getSettings } from '../settings.js';
 import { TextReader } from '../chart/ocr.js';
 import { pictureType } from '../chart/read.js';
-import { doubtsOfOwnPicture, FROM_PICTURE, onlyRetest } from '../chart/signal.js';
+import { doubtsOfOwnPicture, FROM_PICTURE, unknownWords } from '../chart/signal.js';
 import type { AiOptions } from './ai.js';
 import { extract, extractPicture, type Extraction } from './extract.js';
 import { extractSpoken } from './speech.js';
@@ -278,10 +278,26 @@ export class SignalEngine {
       for (const s of replaced) await this.change(c, s, levelsOf(s), 'CANCELLED', [...s.reasons, { level: 'NOTE', code: 'stream_entered', message: `${c.source.raw.channel ?? 'The stream'} entered this trade live, so the live entry replaces this plan.` }], 'STATUS_CHANGE');
       recent = recent.filter((s) => !replaced.includes(s));
     }
+    // A new plan from the owner is not held up by older ones that still wait for their answer. Those stay in Approvals, with a note.
+    const notes: Reason[] = [];
+    if (exceptId === undefined && (isOwnText(c) || isOwnPicture(c))) {
+      const waiting = recent.filter((s) => s.status === 'NEEDS_APPROVAL' && s.source === 'TELEGRAM' && s.channelId === c.source.channel_id);
+      for (const s of waiting) {
+        const again = tradeKey(s) === tradeKey(levels);
+        const note: Reason = { level: 'NOTE', code: 'newer_plan', message: again ? 'You sent this same plan again, so the new one is used.' : 'You sent a newer plan for this market.' };
+        if (again || !s.reasons.some((r) => r.code === note.code)) await this.change(c, s, levelsOf(s), again ? 'CANCELLED' : 'NEEDS_APPROVAL', [...s.reasons, note], 'STATUS_CHANGE');
+      }
+      if (waiting.length) notes.push({ level: 'NOTE', code: 'older_waiting', message: 'An older plan for this market was never approved. It does not hold this one up.' });
+      // A buy above and a sell below, both after the retest, are the two sides of one chart, also in two messages.
+      const other = (s: StoredSignal) => s.status === 'PENDING' && s.source === 'TELEGRAM' && s.channelId === c.source.channel_id && s.retest && s.direction !== levels.direction && s.entryMin !== null && levels.entryMin !== null
+        && (levels.direction === 'BUY' ? levels.entryMin > (s.entryMax ?? s.entryMin) : s.entryMin > (levels.entryMax ?? levels.entryMin));
+      recent = recent.filter((s) => !waiting.includes(s) && !other(s));
+      all.splice(0, all.length, ...all.filter((s) => !waiting.includes(s)));
+    }
     const twin = recent.find((s) => tradeKey(s) === tradeKey(levels));
     if (twin) return [{ level: 'REJECT', code: 'duplicate', message: `The same trade was already received from ${twin.source.toLowerCase()} at ${twin.signalledAt.slice(11, 16)} UTC.` }];
 
-    const reasons: Reason[] = [];
+    const reasons: Reason[] = notes;
     // A late copy must not bring back a trade that you or the presenter already ended.
     const ended = all.find((s) => !OPEN.includes(s.status) && tradeKey(s) === tradeKey(levels));
     if (ended?.reasons.some((r) => r.code === 'rejected_by_user')) return [{ level: 'REJECT', code: 'duplicate', message: 'You already rejected this same trade.' }];
@@ -611,8 +627,12 @@ const planned = (c: Context, e: ExtractedEvent, l: SignalLevels): SignalLevels =
   l.entryType === 'MARKET' && l.entryMin !== null && !NOW.test(c.source.body ?? '') && (asksRetest(c, e) || isPlan(c)) ? { ...l, entryType: asksRetest(c, e) && !isOwnText(c) ? 'STOP' : 'LIMIT' } : l;
 /** A plan the owner wrote to the bot themselves. "After retest" is their own rule: the area, a candle close out of it, and the return. */
 const isOwnText = (c: Context) => isPlan(c) && c.source.channel_id.startsWith('inbox:') && !c.source.raw.media;
-/** Asking for nothing but that rule is no reason to ask back. Any other word still is. */
-const doubtsOfOwnText = (c: Context, e: ExtractedEvent) => (isOwnText(c) && onlyRetest(c.source.body ?? '') ? e.ambiguities.filter((a) => a !== HEDGED) : e.ambiguities);
+/** Asking for nothing but that rule is no reason to ask back. Any other word still is, and the question names it. */
+const doubtsOfOwnText = (c: Context, e: ExtractedEvent) => {
+  if (!isOwnText(c)) return e.ambiguities;
+  const words = unknownWords(c.source.body ?? '');
+  return e.ambiguities.flatMap((a) => (a !== HEDGED ? [a] : words.length ? [`These words may be a condition: ${words.slice(0, 8).join(', ')}.`] : []));
+};
 /** A chart the owner sent to the bot themselves, in a chat they allowed. Not a channel's, not a forwarded one, and not with "now". */
 const isOwnPicture = (c: Context) => c.risk.ownPictures && c.source.source === 'TELEGRAM' && c.source.channel_id.startsWith('inbox:') && c.source.revision === 0 && !!c.chart?.plans.length && !NOW.test(c.source.body ?? '');
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);

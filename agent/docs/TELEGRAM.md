@@ -98,4 +98,8 @@ M5
 
 Nothing is placed ahead of time. The price has to reach the level, a candle has to close out of it, and the price has to
 come back. Only then the trade opens. In your own chat with the bot "after retest" and "after candle close and retest" are not asked about.
-Any other condition, such as "if" or "maybe", still is.
+Any other condition, such as "maybe" or "if the news is good", still is, and the question names the words that were not understood.
+
+A new plan of your own is not held up by an older one that was never approved. The older one stays in Approvals with a note, or is
+cancelled when the new one is the same trade. A buy above and a sell below, both after the retest, count as the two sides of one
+chart, also in two messages. A plan that contradicts one that is already accepted still leads to a question.
