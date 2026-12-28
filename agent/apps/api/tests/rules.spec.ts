@@ -15,6 +15,12 @@ describe('reading written messages', () => {
   });
 });
 
+describe('the order type', () => {
+  it.each([['BUY GOLD LIMIT 3590', 'LIMIT'], ['sell btc/usd limit 3600', 'LIMIT'], ['BUY LIMIT GOLD 3590', 'LIMIT'], ['buy the limit gold 3590', 'MARKET']])('of "%s" is %s', (text, type) => {
+    expect(extractWithRules(`${text}\nSL 3581\nTP 3610`)[0]!.entry).toMatchObject({ type });
+  });
+});
+
 describe('instruments and numbers', () => {
   it.each([['Gold', 'XAUUSD'], ['bitcoin', 'BTCUSD'], ['BTC/USDT', 'BTCUSD'], ['Ethereum', 'ETHUSD'], ['nas 100', 'USTEC'], ['aud/cad', 'AUDCAD'],
     ['golden', null], ['gold and silver', null], ['TSLA', null]])('%s is %s', (name, symbol) => expect(resolveInstrument(name)).toBe(symbol));

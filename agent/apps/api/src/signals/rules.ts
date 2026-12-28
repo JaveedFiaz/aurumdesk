@@ -107,6 +107,8 @@ function readLevels(source: string): Levels {
 }
 
 function readTrade(text: string): ExtractedEvent {
+  // "buy gold limit" means "buy limit gold". "Buy gold stop 3581" stays a stop loss: it could be either.
+  text = text.replace(/\b(buy|sell|long|short)\s+([a-z]+(?:\s?\/\s?[a-z]+)?)\s+limit\b/g, (whole, d: string, name: string) => (findInstruments(name).length ? `${d} limit ${name}` : whole));
   const e = blank('NEW_TRADE');
   const instruments = unique(findInstruments(text).map((m) => m.symbol));
   const directions = [...text.matchAll(DIRECTION)];
