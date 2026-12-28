@@ -7,8 +7,8 @@ export const FROM_PICTURE = 'Read from a picture. Compare it with the picture be
 
 const CONDITIONS = 'Conditions on the chart: ';
 /** What the retest rule already does, in the words traders write on charts. */
-const RETEST_RULE = /\bno\s+re-?test\s*,?\s*(?:=\s*)?no\s+trade\b|\b(?:(?:wait(?:ing)?\s+for|needs?|with|after|on)\s+)?(?:a\s+)?(?:re-?test(?:ing)?|cc|candle\s+clos(?:e|ing))\b/g;
-const PLAIN = new Set(['long', 'short', 'buy', 'sell', 'entry', 'above', 'below', 'zone', 'area', 'limit', 'stop', 'target', 'and', 'or', 'at', 'the', 'to', 'from',
+const RETEST_RULE = /\bno\s+re-?test\s*,?\s*(?:=\s*)?no\s+trade\b|\b(?:(?:wait(?:ing)?\s+for|needs?|with|a?fter|on)\s+)?(?:a\s+)?(?:re-?test(?:ing)?|cc|candle\s+clos(?:e|ing))\b|\bwait\s+for\s+activ\w*/g;
+const PLAIN = new Set(['long', 'short', 'buy', 'sell', 'trade', 'entry', 'above', 'below', 'zone', 'area', 'limit', 'stop', 'target', 'and', 'or', 'at', 'the', 'to', 'from',
   'resistance', 'support', 'supply', 'demand', 'trendline', 'order', 'block', 'fvg', 'position', 'setup', 'price', 'level', 'sl', 'tp', 'gold', 'xauusd', 'xau', 'usd', 'btc', 'btcusd', 'bitcoin']);
 /** True when the text on the chart asks for nothing but the retest rule. One word that is not known is enough for a no. */
 const onlyRetest = (text: string) => (normalize(text).replace(RETEST_RULE, ' ').match(/[\p{L}\p{M}]+/gu) ?? []).every((w) => PLAIN.has(w));

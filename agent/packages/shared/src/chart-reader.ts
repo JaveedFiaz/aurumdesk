@@ -45,8 +45,42 @@ export async function readChartPrices<P>(tools: ChartTools<P>): Promise<RawReadi
   const { scale, strip, seen } = await readScale(img, area, tools);
   if (!scale) return { ...base, problem: 'The price scale could not be read.' };
 
-  const { labels, price } = await readLabels(img, strip, scale, seen, tools);
+  const { labels, price, tag } = await readLabels(img, strip, scale, seen, tools);
+  text.push(...await readHeader(img, area, tools), ...(tag ? await readTag(img, tag, tools) : []));
   return { text, price, plans: boxes.map((b) => planOf(b, scale, labels, area)), problem: null };
+}
+
+const NAME = /[A-Z]{6}/;
+/** The market and candle length stand in the top left corner, often too small for the first reading. */
+async function readHeader<P>(img: Image, area: Rect, tools: ChartTools<P>): Promise<string[]> {
+  let out: string[] = [];
+  for (const [part, zoom] of [[0.4, 3.5], [0.14, 5], [0.14, 4]] as const) {
+    const corner = { left: area.left, top: area.top, width: Math.round(area.width * part), height: Math.round(Math.min(area.height * 0.16, area.width * 0.1)) };
+    out = (await tools.read(await forReading(img, corner, zoom, false, tools), 'SCATTERED')).filter((l) => l.confidence >= 50 && /\p{L}{3}/u.test(l.text)).map((l) => l.text);
+    if (out.some((t) => NAME.test(t))) break;
+  }
+  return out;
+}
+
+/** The name on a filled tag left of the current price, in white letters. */
+async function readTag<P>(img: Image, r: Rect, tools: ChartTools<P>): Promise<string[]> {
+  const at = (x: number, y: number) => [0, 1, 2].map((c) => img.data[3 * (y * img.width + x) + c]!), rows = Array.from({ length: r.height }, (_, i) => r.top + i);
+  const right = r.left + Math.round(r.width * 0.3), fill = at(right, r.top + 1);
+  const filled = (x: number) => rows.filter((y) => at(x, y).every((v, c) => Math.abs(v - fill[c]!) < 40)).length >= r.height * 0.35;
+  let left = r.left;
+  // A thin line may separate the tag from the price.
+  for (let x = r.left - 1, missed = 0; x > 0 && missed < 5 && r.left - x < img.width * 0.15; x--) if (filled(x)) { left = x; missed = 0; } else missed++;
+  if (r.left - left < 25) return [];
+  const crop1 = { left: left + 2, top: r.top, width: r.left - left - 2, height: r.height }, data = crop(img, crop1);
+  const dark = Array.from({ length: crop1.width * crop1.height }, (_, i) => Math.min(data[3 * i]!, data[3 * i + 1]!, data[3 * i + 2]!)), sorted = [...dark].sort((a, b) => a - b);
+  const paper = sorted[Math.floor(dark.length * 0.4)]!, ink = sorted[Math.floor(dark.length * 0.98)]!;
+  if (ink - paper < 40) return [];
+  const grey = Uint8Array.from(dark.map((v) => 255 - Math.min(255, Math.max(0, ((v - paper) / (ink - paper)) * 255))));
+  for (const height of [60, 44, 80]) {
+    const [line] = await tools.read(await tools.prepare({ data: grey, width: crop1.width, height: crop1.height }, { height, margin: 20, stretch: false }), 'ONE_LINE');
+    if (line && line.confidence >= 60 && NAME.test(line.text)) return [line.text];
+  }
+  return [];
 }
 
 /** The colours of a part of the picture. */
@@ -93,11 +127,11 @@ async function readScale<P>(img: Image, area: Rect, tools: ChartTools<P>): Promi
 
 interface Label { price: number; tone: Tone }
 
-async function readLabels<P>(img: Image, strip: Rect, scale: Scale, seen: number[], tools: ChartTools<P>): Promise<{ labels: Label[]; price: number | null }> {
+async function readLabels<P>(img: Image, strip: Rect, scale: Scale, seen: number[], tools: ChartTools<P>): Promise<{ labels: Label[]; price: number | null; tag: Rect | null }> {
   const bands = findBands(img, strip);
   const usual = bands.map((b) => b.height).sort((a, b) => a - b)[bands.length >> 1] ?? 0;
   const labels: Label[] = [];
-  let price: number | null = null;
+  let price: number | null = null, tag: Rect | null = null;
   for (const b of bands) {
     const height = Math.min(b.height, usual + 2);
     const cropped = { left: b.left + 2, top: b.top + 1, width: b.right - b.left - 4, height: height - 2 };
@@ -107,10 +141,10 @@ async function readLabels<P>(img: Image, strip: Rect, scale: Scale, seen: number
     const value = await readLabel(img, cropped, tools, seen, (v) => Math.abs(v - expected) <= usual * 2.2 * scale.perPixel);
     if (value === null) continue;
     // The label of the current price also shows the time left in the candle, which makes it taller.
-    if (b.height > usual * 1.5) price = value;
+    if (b.height > usual * 1.5) { price = value; tag = cropped; }
     else labels.push({ price: value, tone: b.tone });
   }
-  return { labels, price };
+  return { labels, price, tag };
 }
 
 /** Small print is easily misread, so a label is read at several sizes and needs two equal answers that fit its place. */

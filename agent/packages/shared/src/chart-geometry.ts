@@ -82,10 +82,49 @@ export function findBoxes(img: Image, area: Rect): Box[] {
       if (!twin) boxes.push(box);
     }
   }
-  return boxes;
+  for (const p of regions) if (p.side === 'PROFIT') boxes.push(...[besideProfit(img, area, p)].filter((b) => b !== null));
+  // One box can be found twice, and a scrap beside a label can look like a small box at the same entry. Only the largest is real.
+  const size = (b: Box) => (b.right - b.left) * Math.abs(b.target - b.stop), same = Math.max(10, area.height * 0.03);
+  const over = (o: Box, b: Box) => Math.abs(o.entry - b.entry) <= same && b.left >= o.left - 8 && b.right <= o.right + 8;
+  return boxes.filter((b, i) => !boxes.some((o, j) => o !== b && over(o, b) && (size(o) > size(b) * 1.1 || (size(o) * 1.1 >= size(b) && j < i))));
 }
 
 const thinGap = (area: Rect) => Math.max(8, area.height * 0.012);
+
+/**
+ * Looks for the stop side along the whole width of a profit side. A label can cut a thin stop side
+ * into pieces, and text along the entry can hide some rows, but most of each row still has its colour.
+ */
+function besideProfit(img: Image, area: Rect, part: Region): Box | null {
+  const p = { ...part }, width = p.right - p.left, end = Math.max(4, Math.round(width * 0.08)), bottom = area.top + area.height;
+  const share = (y: number, side: Side, from: number, to: number) => {
+    let n = 0, hit = 0;
+    for (let x = Math.max(area.left, from); x < Math.min(to, area.left + area.width); x += 2, n++) { const c = pixel(img, x, y); if (seeThrough(c) && tint(c, GREY) === side) hit++; }
+    return n ? hit / n : 0;
+  };
+  // Lines and text across the profit side can cut it too.
+  for (let y = p.top - 1, missed = 0; y >= area.top && missed <= thinGap(area); y--) if (share(y, 'PROFIT', p.left, p.right + 1) >= 0.3) { p.top = y; missed = 0; } else missed++;
+  for (let y = p.bottom + 1, missed = 0; y < bottom && missed <= thinGap(area); y++) if (share(y, 'PROFIT', p.left, p.right + 1) >= 0.3) { p.bottom = y; missed = 0; } else missed++;
+  const follow = (from: number, step: number, side: Side, wait: number) => {
+    let first = -1, last = -1;
+    for (let y = from, missed = 0; y >= area.top && y < bottom && missed <= (first < 0 ? wait : 3); y += step) {
+      if (share(y, side, p.left, p.right + 1) >= 0.4) { if (first < 0) first = y; last = y; missed = 0; } else missed++;
+    }
+    return first < 0 ? null : { first, last };
+  };
+  const found = ([-1, 1] as const).flatMap((step) => {
+    const start = step < 0 ? p.top : p.bottom, loss = follow(start + step, step, 'LOSS', thinGap(area));
+    if (!loss || Math.abs(loss.last - loss.first) < 4) return [];
+    if (Math.abs(loss.first - start) > thinGap(area)) return [];
+    // It begins and ends where the profit side does. A red zone behind the box goes on, and a scrap ends early.
+    const rows = Array.from({ length: Math.abs(loss.last - loss.first) + 1 }, (_, i) => loss.first + i * step);
+    const often = (from: number, to: number) => rows.filter((y) => share(y, 'LOSS', from, to) >= 0.5).length / rows.length;
+    if (often(p.left, p.left + end) < 0.6 || often(p.right - end, p.right) < 0.6 || often(p.left - end - 3, p.left - 3) > 0.3 || often(p.right + 4, p.right + end + 4) > 0.3) return [];
+    const short = step < 0;
+    return [{ direction: short ? 'SELL' : 'BUY', left: p.left, right: p.right, target: short ? p.bottom + 1 : p.top, stop: short ? loss.last : loss.last + 1, entry: (start + loss.first + 1) / 2, lines: linesIn(img, p) } satisfies Box];
+  });
+  return found.length === 1 ? found[0]! : null;
+}
 
 /** A line drawn across the profit side cuts it in two. Two green parts of one width with a thin gap are one box. */
 function joinSplit(regions: Region[], area: Rect): Region[] {

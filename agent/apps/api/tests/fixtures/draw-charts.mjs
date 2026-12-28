@@ -34,6 +34,31 @@ function chart({ theme, top, perPixel, step, digits, boxes = [], texts, price, z
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" font-family="DejaVu Sans">${s.join('')}</svg>`;
 }
 
+/** The small, wide picture of a phone or tablet: buttons above, tiny names, a thin stop side, and drawings on top of the box. */
+function wide() {
+  const w = 1280, h = 508, plot = 1193, y = (p) => 46 + (3610 - p) * 8.7, t = (x, at, text, size, colour = '#111', more = '') => `<text x="${x}" y="${at}" font-size="${size}" fill="${colour}" ${more}>${text}</text>`;
+  const s = [`<rect width="${w}" height="${h}" fill="#fff"/>`, ...['3m', '5m', '15m', '30m', '1h', '4h', '1D'].map((x, i) => t(5 + i * 29, 20, x, 11, '#555')), t(260, 20, 'Indicators', 11, '#555'), t(317, 20, 'Bracket', 11, '#555'), `<path d="M0 31H${w}" stroke="#ddd"/>`,
+    t(34, 48, 'XAUUSD.p . 5', 9.5, '#222'), t(102, 48, 'O3,590.47 H3,590.77 L3,590.26 C3,590.77 +0.40 (+0.01%)', 9, '#26a69a')];
+  s.push(`<rect x="10" y="${y(3605)}" width="${plot - 10}" height="43.5" fill="#ccc" stroke="#888"/>`);
+  let last = 3598;
+  for (let i = 0; i < 70; i++) {
+    const next = i === 69 ? 3590.77 : 3592 + Math.sin(i * 0.9) * 4 + Math.cos(i * 0.37) * 3, colour = next > last ? '#0fa97f' : '#e5484d', x = 12 + i * 10.3;
+    s.push(`<path d="M${x + 4} ${y(Math.max(last, next) + 0.9)}V${y(Math.min(last, next) - 0.9)}" stroke="${colour}"/><rect x="${x}" y="${y(Math.max(last, next))}" width="8" height="${Math.max(1, Math.abs(last - next) * 8.7)}" fill="${colour}"/>`);
+    last = next;
+  }
+  s.push(t(555, 290, 'elefin', 50, '#dfe6fa', 'font-weight="700"'), `<rect x="706" y="${y(3585.67)}" width="324" height="${1.99 * 8.7}" fill="#f8c3ca"/><rect x="706" y="${y(3583.68)}" width="324" height="${16.59 * 8.7}" fill="#a5dbd2"/>`);
+  s.push(`<rect x="10" y="${y(3583.68) - 1}" width="${plot - 10}" height="4" fill="#ccc" stroke="#888"/><rect x="706" y="336" width="324" height="6" fill="#8bb5ae" stroke="#667"/><path d="M706 394.500h324" stroke="#466" stroke-width="2"/><rect x="695" y="420" width="335" height="3" fill="#ccc" stroke="#888"/>`);
+  s.push('<path d="M893 276l14-14h12z" fill="#4a5bd0"/><rect x="901" y="244" width="65" height="19" rx="3" fill="#e5344a" stroke="#4a5bd0" stroke-width="2"/>', t(909, 258, '3,583.77', 11, '#fff'));
+  s.push('<path d="M10 187.500H1165M998.500 31V475" stroke="#333" stroke-dasharray="4 4"/>', t(438, 125, 'GOOD NIGHT SETUP', 15.5, '#111', 'font-weight="600"'), t(730, 117, 'LONG 3605 ABOVE', 15.5, '#111', 'font-weight="600"'), t(771, 203, 'Wait for active', 15, '#111', 'font-weight="600"'), t(719, 293, 'SHORT TRADE  3582 FTER RETEST', 15, '#c2255c', 'font-weight="600"'));
+  s.push(`<path d="M${plot} 31V508M10 475H${w}" stroke="#444"/>`);
+  for (let p = 3610; p >= 3565; p -= 5) s.push(t(1203, y(p) + 6, `${p.toLocaleString('en')}.00`, 17, '#222', p % 10 ? '' : 'font-weight="700"'));
+  const tag = (at, text, colour, height = 23) => s.push(`<rect x="${plot}" y="${at - 12}" width="86" height="${height}" fill="${colour}"/>`, t(1203, at + 6, text, 17, '#fff'));
+  tag(187, '3,593.83', '#111'); tag(y(3590.77), '3,590.77', '#12b886', 41); s.push(t(1203, y(3590.77) + 24, '04:53', 17, '#fff'), `<rect x="1108" y="${y(3590.77) - 11}" width="83" height="22" fill="#12b886"/>`, t(1113, y(3590.77) + 5, 'XAUUSD.p', 15, '#fff'));
+  tag(258, '3,585.67', '#e5344a'); tag(281, '3,583.68', '#787b86'); tag(y(3567.09), '3,567.09', '#0b9b7d');
+  for (let i = 0; i < 7; i++) s.push(t(79 + i * 125, 496, `${16 + i}:00`, 16, '#222'));
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" font-family="Liberation Sans, Arial">${s.join('')}</svg>`;
+}
+
 const charts = {
   'btc-two-plans': chart({
     theme: LIGHT, top: 61500, perPixel: 2, step: 100, digits: 2, symbol: 'BTCUSD', price: 60402.5,
@@ -51,12 +76,16 @@ const charts = {
     theme: LIGHT, top: 4360, perPixel: 0.05, step: 5, digits: 2, symbol: 'XAUUSD', price: 4326.4,
     boxes: [{ entry: 4328.5, stop: 4323.5, target: 4343.5, labels: false }], texts: [{ x: 90, y: 60, text: 'GOLD 5 MIN' }],
   }),
+  'gold-wide': wide(),
   'gold-no-trade': chart({ theme: LIGHT, top: 4360, perPixel: 0.05, step: 5, digits: 2, symbol: 'XAUUSD', price: 4334.2, texts: [{ x: 90, y: 60, text: 'GOLD H1 SUPPORT AND RESISTANCE' }] }),
 };
 const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
 const page = await browser.newPage({ viewport: { width: W, height: H } });
-for (const [name, svg] of Object.entries(charts)) {
+// Names behind the command draw only those charts.
+for (const [name, svg] of Object.entries(charts).filter(([n]) => process.argv.length < 3 || process.argv.includes(n))) {
   await page.setContent(`<body style="margin:0">${svg}</body>`);
+  const size = /width="(\d+)" height="(\d+)"/.exec(svg);
+  await page.setViewportSize({ width: Number(size[1]), height: Number(size[2]) });
   await page.screenshot({ path: path.join(import.meta.dirname, `${name}.jpg`), type: 'jpeg', quality: 80 });
 }
 await browser.close();

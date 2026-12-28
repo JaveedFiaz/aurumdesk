@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { ExtractedEvent } from '@agent/shared';
 import sharp from 'sharp';
 import { afterAll, describe, expect, it } from 'vitest';
-import { fitScale } from '@agent/shared';
+import { chartArea, findBoxes, fitScale } from '@agent/shared';
 import { TextReader } from '../src/chart/ocr.js';
 import { pictureType, readChart } from '../src/chart/read.js';
 import { chartEvents, doubtsOfOwnPicture, FROM_PICTURE, withChart } from '../src/chart/signal.js';
@@ -47,6 +47,28 @@ describe('reading a chart', { timeout: 60_000 }, () => {
     expect(chartEvents(r)[0]!.entry!.type).toBe('LIMIT');
   });
 
+  it('reads a small wide chart with buttons above, a covered thin stop side and text on the box', async () => {
+    // Telegram compresses pictures, and does so again when they are sent on.
+    for (const [quality, width] of [[90, 1280], [70, 1280], [55, 1280], [80, 1000]] as const) {
+      const r = await readChart(await sharp(chart('gold-wide')).resize(width).jpeg({ quality }).toBuffer(), reader);
+      expect(r).toMatchObject({ instrument: 'XAUUSD', ...(width > 1000 && { timeframe: 'M5' }), price: 3590.77, plans: [{ direction: 'SELL', entry: 3583.68, stop: 3585.67, target: 3567.09, measured: [] }] });
+      const [sell] = chartEvents(r);
+      expect(sell).toMatchObject({ entry: { type: 'STOP', min: 3583.68 } });
+      expect(doubtsOfOwnPicture(sell!.ambiguities)).toEqual([]);
+    }
+  });
+
+  it('finds the same covered box upside down as a buy', async () => {
+    const box = async (flip: boolean) => {
+      const { data, info } = await sharp(chart('gold-wide')).flip(flip).raw().toBuffer({ resolveWithObject: true });
+      const img = { data, width: info.width, height: info.height };
+      return { height: info.height, all: findBoxes(img, chartArea(img)) };
+    };
+    const [sell, buy] = [await box(false), await box(true)];
+    expect([sell.all.map((b) => b.direction), buy.all.map((b) => b.direction)]).toEqual([['SELL'], ['BUY']]);
+    for (const k of ['entry', 'stop', 'target'] as const) expect(Math.abs(buy.all[0]![k] - (sell.height - sell.all[0]![k])), k).toBeLessThanOrEqual(2);
+  });
+
   it('says so when prices were only measured', async () => {
     const r = await readChart(chart('gold-no-labels'), reader);
     const p = r.plans[0]!;
@@ -73,7 +95,8 @@ it('knows which words on a chart ask for no more than the retest rule', () => {
   const left = (...text: string[]) => doubtsOfOwnPicture([FROM_PICTURE, `Conditions on the chart: ${text.map((t) => `"${t}"`).join(', ')}.`]).length;
   expect(left('LONG ABOVE 48,050 / 48,100 WITH RETEST', 'NO RETEST NO TRADE', 'Need Retest & cc')).toBe(0);
   expect(left('WAIT FOR RETEST', 'SELL FROM RESISTANCE')).toBe(0);
-  for (const t of ['WAIT FOR ACTIVE', 'TRADE ACTIVE', 'NO TRADE', 'WAIT', 'short only after news', 'long idea closed', 'buy ख़बर']) expect(left('NEED RETEST', t), t).toBe(1);
+  expect(left('Wait for active', 'SHORT TRADE 3582 FTER RETEST')).toBe(0); // Not entered yet, which is what the rule waits for.
+  for (const t of ['WAIT FOR ACTIVE AFTER NEWS', 'TRADE ACTIVE', 'SHORT NO TRADE', 'NO TRADE', 'WAIT', 'short only after news', 'long idea closed', 'buy ख़बर']) expect(left('NEED RETEST', t), t).toBe(1);
   expect(doubtsOfOwnPicture([FROM_PICTURE, 'The AI read a different entry: 1 instead of 2.'])).toHaveLength(1);
 });
 

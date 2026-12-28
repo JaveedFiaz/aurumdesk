@@ -38,8 +38,11 @@ export async function readChart(bytes: Buffer, reader: TextReader): Promise<Char
 
 /** Adds the market and timeframe that are written on the chart. */
 export function named(r: Omit<ChartReading, 'instrument' | 'timeframe'>): ChartReading {
-  const all = normalize(r.text.join('\n')), symbols = [...new Set(findInstruments(all).map((m) => m.symbol))];
-  return { ...r, instrument: symbols.length === 1 ? symbols[0]! : null, timeframe: timeframeOf(all) };
+  const lines = r.text.map(normalize), symbols = [...new Set(findInstruments(lines.join('\n')).map((m) => m.symbol))];
+  // "XAUUSD . 5" above the chart. Otherwise the words on it, but not the row of buttons with every candle length.
+  const own = lines.map((l) => /^\W*[a-z]{6}(?:\.[a-z]{1,3})?\s*\W?\s*(1|3|5|15|30|60|240)(?![\d.,])/.exec(l)?.[1]).find(Boolean);
+  const words = lines.filter((l) => (l.match(/\b(?:\d{1,2}\s?[mhd]|[1-9]\s?(?:w|day))\b/g) ?? []).length < 3).join('\n');
+  return { ...r, instrument: symbols.length === 1 ? symbols[0]! : null, timeframe: own ? (Number(own) < 60 ? `M${own}` : `H${Number(own) / 60}`) : timeframeOf(words) };
 }
 
 async function decode(bytes: Buffer, width?: number): Promise<Image> {
