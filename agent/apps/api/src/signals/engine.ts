@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { ChartReading, ExtractedEvent, Reason, RiskConfig, Signal, SignalEdit, SignalLevels, SignalStatus, Source } from '@agent/shared';
+import { stopPlan } from '@agent/shared';
 import { audit, writeAudit, type AuditInput } from '../audit.js';
 import type { Bus } from '../bus.js';
 import { isConnectionError, transaction, type Db, type Queryable } from '../db/index.js';
@@ -234,7 +235,7 @@ export class SignalEngine {
   private async newTrade(c: Context, e: ExtractedEvent): Promise<void> {
     const levels = planned(c, e, levelsFrom(e));
     const own = isOwnPicture(c);
-    const reasons = validate(levels, { risk: c.risk, ambiguities: own ? doubtsOfOwnPicture(e.ambiguities, c.source.body ?? '') : e.ambiguities, confidence: e.extraction_confidence });
+    const reasons = validate(levels, { risk: c.risk, ambiguities: own ? doubtsOfOwnPicture(e.ambiguities, c.source.body ?? '', stopPlan(levels, c.risk.stopDistances).own) : e.ambiguities, confidence: e.extraction_confidence });
     if (own) reasons.push({ level: 'NOTE', code: 'own_picture', message: 'Read from the picture you sent. It waits for the area, a candle close and the retest.' });
     reasons.push(...mediaNote(c));
     const leader = c.source.source === 'TELEGRAM' ? await leadingStream(c.tx) : null;

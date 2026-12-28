@@ -30,9 +30,10 @@ export const Trade = ({ s }: { s: Pick<SignalLevels, 'instrument' | 'direction'>
 );
 
 const range = (min: number | null, max: number | null) => (min === null ? '' : min === max || max === null ? `${min}` : `${min} to ${max}`);
-export function entryText(s: Pick<SignalLevels, 'entryType' | 'entryMin' | 'entryMax'>): string {
+export function entryText(s: Pick<SignalLevels, 'entryType' | 'entryMin' | 'entryMax'> & { retest?: boolean }): string {
   if (!s.entryType) return 'not stated';
   const p = range(s.entryMin, s.entryMax);
+  if (s.retest && s.entryType !== 'MARKET') return `${p}, after a candle close and retest`;
   return s.entryType === 'MARKET' ? (p ? `now, ${p}` : 'now') : `${s.entryType === 'LIMIT' ? 'limit order' : 'stop order'} ${p}`;
 }
 

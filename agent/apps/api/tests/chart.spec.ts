@@ -111,6 +111,9 @@ it('knows which words on a chart ask for no more than the retest rule', () => {
   expect(left('WAIT FOR RETEST', 'SELL FROM RESISTANCE')).toBe(0);
   expect(left('Wait for active', 'SHORT TRADE 3582 FTER RETEST')).toBe(0); // Not entered yet, which is what the rule waits for.
   for (const t of ['WAIT FOR ACTIVE AFTER NEWS', 'TRADE ACTIVE', 'SHORT NO TRADE', 'NO TRADE', 'WAIT', 'short only after news', 'long idea closed', 'buy ख़बर']) expect(left('NEED RETEST', t), t).toBe(1);
+  // The owner's own stop distance replaces the stop on the picture. The entry and the target still have to be printed.
+  const measured = (...names: ('entry' | 'stop' | 'target')[]) => chartEvents({ instrument: 'XAUUSD', timeframe: null, price: 3590, text: [], problem: null, plans: [{ direction: 'SELL', entry: 3583.68, stop: 3585.7, target: 3567.09, lines: [], measured: names }] })[0]!.ambiguities;
+  expect([[measured('stop'), true], [measured('stop'), false], [measured('entry', 'stop'), true], [measured('target'), true]].map(([d, own]) => doubtsOfOwnPicture(d as string[], '', own as boolean).length)).toEqual([0, 1, 1, 1]);
   expect(doubtsOfOwnPicture([FROM_PICTURE, 'The AI read a different entry: 1 instead of 2.'])).toHaveLength(1);
 });
 
