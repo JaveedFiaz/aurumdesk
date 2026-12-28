@@ -487,7 +487,7 @@ describe('costs', () => {
     await send(GOLD);
     await link.deliver();
     expect(await open()).toMatchObject([{ entryPrice: 4320, realizedPnl: -1 }]);
-    await ctx.db.query("UPDATE positions SET swap_at = now() - interval '1 hour'");
+    await ctx.db.query("UPDATE positions SET swap_at = now() - interval '1 second'"); // Longer ago could hold the daily rollover, which is a second night.
     await link.move('XAUUSDm', 4321);
     const swap = Number((await ctx.db.query('SELECT swap FROM positions')).rows[0].swap);
     expect([0, -0.6, -1.8]).toContain(swap); // depends on today's weekday

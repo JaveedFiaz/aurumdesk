@@ -117,9 +117,13 @@ async function readScale<P>(img: Image, area: Rect, tools: ChartTools<P>): Promi
     const width = Math.round(area.width * share);
     const strip = { ...area, left: area.left + area.width - width, width };
     const lines = await tools.read(await forReading(img, strip, zoom, false, tools), 'SCATTERED', '0123456789.,');
-    const ticks = lines.flatMap((l) => { const price = priceIn(l.text); return price ? [{ price, y: strip.top + ((l.top + l.bottom) / 2 - 16) / zoom }] : []; });
+    const ticks = lines.flatMap((l) => { const price = priceIn(l.text); return price ? [{ price, y: strip.top + ((l.top + l.bottom) / 2 - 16) / zoom, left: strip.left + (l.left - 16) / zoom }] : []; });
     const scale = fitScale(ticks, area.height);
-    if (!best || (scale?.ticks ?? 0) > (best.scale?.ticks ?? 0)) best = { scale, strip, seen: ticks.map((t) => t.price) };
+    if (!best || (scale?.ticks ?? 0) > (best.scale?.ticks ?? 0)) {
+      // Labels fill the column of the prices. The wider strip also holds name tags beside it, which would hide them.
+      const lefts = ticks.map((t) => t.left).sort((a, b) => a - b), left = Math.max(strip.left, Math.round((lefts[lefts.length >> 1] ?? strip.left) - area.width * 0.008));
+      best = { scale, strip: { ...strip, left, width: strip.left + strip.width - left }, seen: ticks.map((t) => t.price) };
+    }
     if ((scale?.ticks ?? 0) >= 8) break;
   }
   return best!;
@@ -151,17 +155,22 @@ async function readLabels<P>(img: Image, strip: Rect, scale: Scale, seen: number
 async function readLabel<P>(img: Image, r: Rect, tools: ChartTools<P>, seen: number[], fits: (value: number) => boolean): Promise<number | null> {
   const data = crop(img, r);
   const n = r.width * r.height;
-  const dark = Array.from({ length: n }, (_, i) => Math.min(data[3 * i]!, data[3 * i + 1]!, data[3 * i + 2]!));
-  const sorted = [...dark].sort((a, b) => a - b);
-  // White letters on a filled label become black letters on pure white.
-  const [paper, ink] = [sorted[Math.floor(n * 0.4)]!, sorted[Math.floor(n * 0.98)]!];
-  if (ink - paper < 40) return null;
-  const grey = Uint8Array.from(dark.map((v) => 255 - Math.min(255, Math.max(0, ((v - paper) / (ink - paper)) * 255))));
+  const letters = (light: (r: number, g: number, b: number) => number) => {
+    const all = Array.from({ length: n }, (_, i) => light(data[3 * i]!, data[3 * i + 1]!, data[3 * i + 2]!));
+    const sorted = [...all].sort((a, b) => a - b);
+    // White letters on a filled label become black letters on pure white.
+    const [paper, ink] = [sorted[Math.floor(n * 0.4)]!, sorted[Math.floor(n * 0.98)]!];
+    return ink - paper < 40 ? null : Uint8Array.from(all.map((v) => 255 - Math.min(255, Math.max(0, ((v - paper) / (ink - paper)) * 255))));
+  };
+  // Colours are blurred more than brightness when a picture is sent, so both are tried.
+  const ways = [letters(Math.min), letters((a, b, c) => 0.3 * a + 0.59 * b + 0.11 * c)].filter((g) => g !== null);
   const votes = new Map(seen.filter(fits).map((v) => [v, 1]));
-  for (const height of [44, 60, 36, 88, 52, 70]) {
+  for (const grey of ways) for (const height of [44, 60, 36, 88, 52, 70]) {
     const picture = await tools.prepare({ data: grey, width: r.width, height: r.height }, { height, margin: 20, stretch: false });
-    const value = priceIn((await tools.read(picture, 'ONE_LINE', '0123456789.,'))[0]?.text ?? '');
-    if (value === null || !fits(value)) continue;
+    const said = (await tools.read(picture, 'ONE_LINE', '0123456789.,'))[0]?.text ?? '', digits = said.replace(/\D/g, '');
+    // A comma and a point look alike when small. The place on the scale shows which one is the decimal point.
+    const value = [priceIn(said), ...(digits.length >= 4 ? [2, 1, 3, 4, 5].map((k) => Number(digits) / 10 ** k) : [])].find((v) => v !== null && fits(v)) ?? null;
+    if (value === null) continue;
     votes.set(value, (votes.get(value) ?? 0) + 1);
     if (votes.get(value) === 2) return value;
   }

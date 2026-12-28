@@ -4,7 +4,7 @@ import sharp from 'sharp';
 import { afterAll, describe, expect, it } from 'vitest';
 import { chartArea, findBoxes, fitScale } from '@agent/shared';
 import { TextReader } from '../src/chart/ocr.js';
-import { pictureType, readChart } from '../src/chart/read.js';
+import { pictureType, named, readChart } from '../src/chart/read.js';
 import { chartEvents, doubtsOfOwnPicture, FROM_PICTURE, withChart } from '../src/chart/signal.js';
 import { extractWithRules } from '../src/signals/rules.js';
 
@@ -56,6 +56,20 @@ describe('reading a chart', { timeout: 60_000 }, () => {
       expect(sell).toMatchObject({ entry: { type: 'STOP', min: 3583.68 } });
       expect(doubtsOfOwnPicture(sell!.ambiguities)).toEqual([]);
     }
+  });
+
+  it('reads round thin digits in pale letters, beside a name tag, after two compressions', async () => {
+    const r = await readChart(chart('gold-wide-round'), reader);
+    expect(r).toMatchObject({ instrument: 'XAUUSD', price: 3590.77, plans: [{ direction: 'SELL', entry: 3583.68, stop: 3585.67, target: 3567.09, measured: [] }] });
+    expect(doubtsOfOwnPicture(chartEvents(r)[0]!.ambiguities)).toEqual([]);
+  });
+
+  it('knows a market with the letters a broker adds', () => {
+    const market = (text: string) => { const r = named({ text: [text], price: null, plans: [], problem: null }); return [r.instrument, r.timeframe]; };
+    expect(market('XAUUSDp . 5  03.590.47 H3.59')).toEqual(['XAUUSD', 'M5']);
+    expect(market('XAUUSD.p')).toEqual(['XAUUSD', null]);
+    expect(market('BTCUSDm . 15')).toEqual(['BTCUSD', 'M15']);
+    expect(market('SETUP LONG')).toEqual([null, null]);
   });
 
   it('finds the same covered box upside down as a buy', async () => {

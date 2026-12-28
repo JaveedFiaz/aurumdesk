@@ -79,6 +79,7 @@ const charts = {
   'gold-wide': wide(),
   'gold-no-trade': chart({ theme: LIGHT, top: 4360, perPixel: 0.05, step: 5, digits: 2, symbol: 'XAUUSD', price: 4334.2, texts: [{ x: 90, y: 60, text: 'GOLD H1 SUPPORT AND RESISTANCE' }] }),
 };
+// gold-wide-round.jpg is gold-wide in the font Urbanist (@fontsource/urbanist, not installed here) with pale letters on the labels, saved twice at quality 80 and 60.
 const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
 const page = await browser.newPage({ viewport: { width: W, height: H } });
 // Names behind the command draw only those charts.
