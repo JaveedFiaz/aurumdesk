@@ -279,9 +279,13 @@ describe('a plan from Telegram', () => {
     // The same plan again, now clearly: one trade, not two.
     await own('Gold sell 3590 after retest sl 3595 tp 3567');
     expect(await list()).toEqual(['BUY 3605 PENDING older_waiting', 'SELL 3590 CANCELLED ambiguous,newer_plan,newer_plan', 'SELL 3590 PENDING older_waiting']);
-    // A sell above the buy is not the other side of the same chart.
+    // Another plan is another trade. The candle close decides which one is traded.
     await own('Gold sell 3620 after retest sl 3630 tp 3590');
-    expect((await list()).filter((x) => x.includes('conflict'))).toHaveLength(2);
+    await own('Gold short Entry at 3605 after retest\nStop loss 3615\nTake Profit 3585');
+    expect((await list()).filter((x) => x.includes('conflict'))).toEqual([]);
+    // Nearly the same trade may be a correction, which must not be traded twice.
+    await own('Gold sell 3606 after retest sl 3616 tp 3586');
+    expect((await list()).filter((x) => x.includes('conflict'))).toEqual(['SELL 3606 NEEDS_APPROVAL conflict_levels']);
   });
   it('of the owner can be sent again in full after one side was not understood', async () => {
     await ctx.db.query('UPDATE settings SET risk = $1', [{ ...DEFAULT_RISK, stopDistances: { XAUUSD: 10 } }]);
@@ -289,6 +293,18 @@ describe('a plan from Telegram', () => {
     await both('??');
     await both('TP');
     expect((await listSignals(ctx.db, { limit: 9 })).map((x) => [x.direction, x.status].join(' ')).sort()).toEqual(['BUY PENDING', 'BUY REJECTED', 'SELL NEEDS_APPROVAL', 'SELL PENDING']);
+  });
+  it('of the owner in full words is clear, also when "Gold" lost its first letter', async () => {
+    await ctx.db.query('UPDATE settings SET risk = $1', [{ ...DEFAULT_RISK, stopDistances: { XAUUSD: 10 } }]);
+    const text = 'old short Entry at 3605 after retest\nStop loss 3615\nTake Profit 3585';
+    const last = async (body: string, channel = 'inbox:555') => { await send(body, { channel }); return (await listSignals(ctx.db, { limit: 1 }))[0]!; };
+    // Gold is at 4320 here, so nothing says which market is meant.
+    expect(await last(text)).toMatchObject({ instrument: null, status: 'NEEDS_APPROVAL' });
+    link.price('XAUUSDm', 3594.8, 3595);
+    await link.deliver();
+    expect(await last(text)).toMatchObject({ direction: 'SELL', instrument: 'XAUUSD', status: 'PENDING', entryMin: 3605, stopLoss: 3615, takeProfit: [3585], retest: true });
+    // Only in the owner's own words. A channel has to name its market.
+    expect(await last(text, 'c9')).toMatchObject({ instrument: null, status: 'NEEDS_APPROVAL' });
   });
   it('of the owner with any other condition still asks, and so does a channel', async () => {
     const status = async (text: string, channel: string) => { await ctx.db.query('SET session_replication_role = replica; TRUNCATE signal_events, approvals, signals CASCADE; SET session_replication_role = origin'); await send(text, { channel }); return (await signal())!.status; };

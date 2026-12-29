@@ -232,7 +232,9 @@ export class SignalEngine {
 
   // ---- New trades -------------------------------------------------------
 
-  private async newTrade(c: Context, e: ExtractedEvent): Promise<void> {
+  private async newTrade(c: Context, read: ExtractedEvent): Promise<void> {
+    const market = isOwnText(c) && !read.instrument && !read.ambiguities.some((a) => a.startsWith('More than one instrument')) ? await this.marketAt(c, read.entry?.min ?? null) : null;
+    const e = market ? { ...read, instrument: market } : read;
     const levels = planned(c, e, levelsFrom(e));
     const own = isOwnPicture(c);
     const doubts = own ? doubtsOfOwnPicture(e.ambiguities, c.source.body ?? '', stopPlan(levels, c.risk.stopDistances).own) : doubtsOfOwnText(c, e);
@@ -240,6 +242,7 @@ export class SignalEngine {
     const confidence = Math.max(e.extraction_confidence, Math.min(0.95, Math.round((e.extraction_confidence + 0.2 * Math.max(0, e.ambiguities.length - doubts.length)) * 100) / 100));
     const reasons = validate(levels, { risk: c.risk, ambiguities: doubts, confidence });
     if (own) reasons.push({ level: 'NOTE', code: 'own_picture', message: 'Read from the picture you sent. It waits for the area, a candle close and the retest.' });
+    if (market) reasons.push({ level: 'NOTE', code: 'market_by_price', message: `No market was named. Only ${market} trades near ${read.entry!.min}, so it is used.` });
     reasons.push(...mediaNote(c));
     const leader = c.source.source === 'TELEGRAM' ? await leadingStream(c.tx) : null;
     if (leader) reasons.push({ level: 'REJECT', code: 'stream_leads', message: `${leader} is live, so the stream decides and not Telegram.` });
@@ -261,6 +264,14 @@ export class SignalEngine {
     await this.record(c, id, 'NEW_TRADE', { levels, status, reasons });
     if (status === 'NEEDS_APPROVAL') await this.ask(c, id, reasons, e);
     this.report(c, { ...levels, id }, status, reasons);
+  }
+
+  /** The one market whose last price is near this one. Null when there is none, or more than one. */
+  private async marketAt(c: Context, price: number | null): Promise<string | null> {
+    if (!price) return null;
+    const { rows } = await c.tx.query<{ name: string }>(`SELECT DISTINCT i.name FROM quotes q JOIN instruments i ON i.id = q.instrument_id
+      WHERE i.name IS NOT NULL AND q.at > now() - interval '7 days' AND abs(q.bid - $1) <= q.bid * 0.05`, [price]);
+    return rows.length === 1 ? rows[0]!.name : null;
   }
 
   /** Compares with recent signals from every source; pasted test messages only with each other. Never picks one of two that disagree. */
@@ -288,9 +299,12 @@ export class SignalEngine {
         if (again || !s.reasons.some((r) => r.code === note.code)) await this.change(c, s, levelsOf(s), again ? 'CANCELLED' : 'NEEDS_APPROVAL', [...s.reasons, note], 'STATUS_CHANGE');
       }
       if (waiting.length) notes.push({ level: 'NOTE', code: 'older_waiting', message: 'An older plan for this market was never approved. It does not hold this one up.' });
-      // A buy above and a sell below, both after the retest, are the two sides of one chart, also in two messages.
-      const other = (s: StoredSignal) => s.status === 'PENDING' && s.source === 'TELEGRAM' && s.channelId === c.source.channel_id && s.retest && s.direction !== levels.direction && s.entryMin !== null && levels.entryMin !== null
-        && (levels.direction === 'BUY' ? levels.entryMin > (s.entryMax ?? s.entryMin) : s.entryMin > (levels.entryMax ?? levels.entryMin));
+      // Plans of the owner's own that wait for the retest do not contradict each other: the candle close decides which one is traded.
+      // Only the same side at nearly the same price may be a correction, which would be traded twice.
+      const waits = levels.entryType !== 'MARKET' && !NOW.test(c.source.body ?? '');
+      const gap = (s: StoredSignal) => Math.abs((s.entryMin ?? 0) - (levels.entryMin ?? 0));
+      const other = (s: StoredSignal) => waits && s.source === 'TELEGRAM' && s.channelId === c.source.channel_id && s.retest && s.entryMin !== null && levels.entryMin !== null
+        && (s.direction !== levels.direction || (levels.stopLoss !== null && gap(s) >= Math.abs(levels.entryMin - levels.stopLoss)));
       recent = recent.filter((s) => !waiting.includes(s) && !other(s));
       all.splice(0, all.length, ...all.filter((s) => !waiting.includes(s)));
     }
@@ -630,7 +644,8 @@ const isOwnText = (c: Context) => isPlan(c) && c.source.channel_id.startsWith('i
 /** Asking for nothing but that rule is no reason to ask back. Any other word still is, and the question names it. */
 const doubtsOfOwnText = (c: Context, e: ExtractedEvent) => {
   if (!isOwnText(c)) return e.ambiguities;
-  const words = unknownWords(c.source.body ?? '');
+  // "old short 3605" is "gold" that lost its first letter. The price has to agree, see marketAt.
+  const words = unknownWords((c.source.body ?? '').replace(/^\W*old\s+(?=(?:buy|sell|long|short|entry)\b)/i, 'gold '));
   return e.ambiguities.flatMap((a) => (a !== HEDGED ? [a] : words.length ? [`These words may be a condition: ${words.slice(0, 8).join(', ')}.`] : []));
 };
 /** A chart the owner sent to the bot themselves, in a chat they allowed. Not a channel's, not a forwarded one, and not with "now". */

@@ -10,7 +10,7 @@ import { hasOtherScript, normalize, numbersIn } from './normalize.js';
 
 const NUM = '\\d+(?:\\.\\d+)?';
 const SL = "stop\\s*-?\\s*loss(?:es)?|s\\s?[./]\\s?l\\b\\.?|\\bsl\\b|\\bstops?\\b";
-const TP = "take\\s*-?\\s*profits?|t[. ]p\\b\\.?|\\bprofit(?=\\s*[:=@-]?\\s*\\d{3})|\\btps?(?=\\s*\\d|\\b)|\\btargets?(?=\\s*\\d|\\b)|\\btgts?(?=\\s*\\d|\\b)";
+const TP = "take\\s*-?\\s*profits?|t\\s?[./ ]\\s?p\\b\\.?|\\bprofit(?=\\s*[:=@-]?\\s*\\d{3})|\\btps?(?=\\s*\\d|\\b)|\\btargets?(?=\\s*\\d|\\b)|\\btgts?(?=\\s*\\d|\\b)";
 const ORDINAL = '(?:first|second|third|fourth|fifth|final|last|next|1st|2nd|3rd|4th|5th)';
 const BE = "break\\s*-?\\s*even|\\bb\\.?e\\b|\\bentry(?: price| point| level)?\\b|cost price|\\bcost\\b";
 const DIRECTION = /\b(buy|buying|long|sell|selling|short)\b(?!\s*(?:term|side|sellers|liquidity|pressure|volume|zone\b(?!\s*:?\s*\d)))(?:\s*-?\s*(limit|stop(?!\s*-?\s*loss))\b)?/g;
@@ -33,7 +33,8 @@ const NOISE = [
 
 const HEDGE = /\b(?:if|unless|might|may|could|would|should we|maybe|perhaps|possible|possibly|potential|potentially|looking (?:for|to|at)|watch(?:ing)?|waiting|wait for|wait until|wait|consider(?:ing)?|thinking|plan(?:ning)?|expect(?:ing)?|prefer|bias|likely|only (?:after|when|above|below)|on (?:a )?(?:break|retest|confirmation)|after (?:a )?(?:break|retest|confirmation)|once|idea|re-?tests?|candle (?:close|closing|closes)|need cc|cc)\b|\?|\b(?:buy|sell|long|short|entry)\b[^\d\n]{0,15}\b(?:above|below|over|under)\s+\d/;
 export const HEDGED = 'The wording is conditional or uncertain.';
-const NEGATED = /\b(?:do not|don't|dont|never|no need to|not (?:to )?|avoid|stop)\s+(?:\w+\s+){0,2}?(?:buy|buying|sell|selling|long|short|enter|close|closing|cancel|move|exit|take|trade)\b|\bno (?:trades?|entry|buy|sell)\b/;
+// Within one line, and not "stop loss 3615 take profit 3585".
+const NEGATED = /\b(?:do not|don't|dont|never|no need to|not (?:to )?|avoid|stop(?!\s*-?\s*loss))[^\S\n]+(?:[a-z]\w*[^\S\n]+){0,2}?(?:buy|buying|sell|selling|long|short|enter|close|closing|cancel|move|exit|take(?!\s*-?\s*profit)|trade)\b|\bno (?:trades?|entry|buy|sell)\b/;
 const PAST = /\b(?:was|were|had|yesterday|last (?:week|night|month)|bought|sold|results?|recap|earlier)\b/;
 /** Words that suggest the trade described is finished or already managed. */
 const OVER = /\b(?:cancel(?:led|ed)?|hit|smashed|reached|achieved|congrat\w*|running|closed|not valid|no longer|invalid|expired)\b/;

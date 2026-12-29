@@ -14,7 +14,7 @@ const PLAIN = new Set(['long', 'short', 'buy', 'sell', 'trade', 'entry', 'above'
 /** True when the text on the chart asks for nothing but the retest rule. One word that is not known is enough for a no. */
 export const onlyRetest = (text: string) => (normalize(text).replace(RETEST_RULE, ' ').match(/[\p{L}\p{M}]+/gu) ?? []).every((w) => PLAIN.has(w));
 const OWN_WORDS = new Set([...PLAIN, 'targets', 'tps', 'rr', 'ratio', 'risk', 'reward', 'trade', 'trades', 'signal', 'signals', 'with', 'for', 'when', 'if', 'once', 'only', 'enter', 'break', 'breaks', 'breakout',
-  'over', 'under', 'after', 'it', 'is', 'in', 'on', 'of', 'a', 'an', 'first', 'minute', 'minutes', 'chart', 'please', 'points', 'pips', 'pts', 'x', 't', 'p']);
+  'over', 'under', 'after', 'it', 'is', 'in', 'on', 'of', 'a', 'an', 'first', 'minute', 'minutes', 'chart', 'please', 'selling', 'buying', 'retested', 'stoploss', 'takeprofit', 'i', 'want', 'my', 's', 'l', 'points', 'pips', 'pts', 'x', 't', 'p']);
 const OWN_RULE = /\b(?:a\s+|the\s+)?(?:\d+\s*(?:m|min|minutes?)\s+)?candle\s+(?:is\s+)?clos(?:e|es|ed|ing)\b|\bprice\s+(?:comes?|goes)\s+back\b|\bre-?tests\b/g;
 /** The same for a plan the owner writes themselves. "If a candle closes below" is that rule too. "If the news is good" is not. */
 export const unknownWords = (text: string) => [...new Set((normalize(text).replace(RETEST_RULE, ' ').replace(OWN_RULE, ' ').match(/[\p{L}\p{M}]+/gu) ?? []).filter((w) => !OWN_WORDS.has(w)))];

@@ -101,5 +101,7 @@ come back. Only then the trade opens. In your own chat with the bot "after retes
 Any other condition, such as "maybe" or "if the news is good", still is, and the question names the words that were not understood.
 
 A new plan of your own is not held up by an older one that was never approved. The older one stays in Approvals with a note, or is
-cancelled when the new one is the same trade. A buy above and a sell below, both after the retest, count as the two sides of one
-chart, also in two messages. A plan that contradicts one that is already accepted still leads to a question.
+cancelled when the new one is the same trade. Your own plans that wait for the retest do not contradict each other, because the
+candle close decides which one is traded. Your risk limits hold for all of them together. The same side at nearly the same price, closer
+than the stop distance, may be a correction and still leads to a question. When you name no market and the price fits only one, that
+one is used, and the signal says so.

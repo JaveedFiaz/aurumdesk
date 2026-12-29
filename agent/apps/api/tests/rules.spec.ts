@@ -2,7 +2,8 @@ import { extractionSchema } from '@agent/shared';
 import { describe, expect, it } from 'vitest';
 import { resolveInstrument } from '../src/signals/instruments.js';
 import { normalize } from '../src/signals/normalize.js';
-import { extractWithRules } from '../src/signals/rules.js';
+import { extractWithRules, HEDGED } from '../src/signals/rules.js';
+import { unknownWords } from '../src/chart/signal.js';
 import messages from './fixtures/messages.json' with { type: 'json' };
 
 describe('reading written messages', () => {
@@ -59,5 +60,24 @@ describe('conditional plans, as drawn on the channel\'s charts', () => {
   it('does not turn a two-sided plan into a trade or an update', () => {
     const plan = 'BTC USD 15 MIN TF\nWAIT FOR RETEST\nNO RETEST NO TRADE\nLONG ABOVE 48,050 / 48,100 WITH RETEST\nSCALPING BELOW 47,750\nSHORT ENTRY BELOW 47,500 WITH RETEST';
     expect(extractWithRules(plan).map((e) => e.event_type)).toEqual(['UNKNOWN']);
+  });
+});
+
+describe('one plan in the many ways traders write it', () => {
+  const heads = (n: string, d: string, r: string) => [`${n} ${d} Entry at 3605 ${r}`, `${n} ${d} 3605 ${r}`, `${d} ${n} @ 3605 ${r}`, `${n} ${d} ${r}\nEntry: 3605`, `${n}\n${d} 3605 ${r}`, `${n} ${d} zone 3605 ${r}`, `${n} ${d} from 3605 ${r}`, `${n} ${d} below 3605 ${r}`, `I want to ${d} ${n} at 3605 ${r}`];
+  const rules = ['after retest', 'after candle close and retest', 'when candle closes below and retest', 'wait for retest', '(after retest)', 'after cc and retest', 'once retested', ''];
+  const labels = [['SL', 'TP'], ['Stop loss', 'Take Profit'], ['Stop Loss:', 'Take Profit:'], ['stoploss', 'takeprofit'], ['S/L', 'T/P'], ['Stop', 'Target'], ['SL -', 'TP -'], ['stop loss at', 'take profit at'], ['SL:', 'TP1:']];
+  for (const [name, side] of [['Gold', 'short'], ['XAUUSD', 'Selling'], ['gold', 'SELL']] as const) it(`${name} ${side}`, () => {
+    const wrong: string[] = [];
+    for (const rule of rules) for (const head of heads(name, side, rule)) for (const [stop, target] of labels) for (const join of ['\n', ' ', ', ', '\n\n']) for (const swap of [false, true]) {
+      const parts = [`${stop} 3615`, `${target} 3585`], text = [head, ...(swap ? parts.reverse() : parts)].join(join);
+      const events = extractWithRules(text), e = events[0]!;
+      const read = [events.length, e.event_type, e.instrument, e.direction, e.entry?.min, e.entry?.max, e.stop_loss, e.take_profit.join(), ...e.ambiguities.filter((a) => a !== HEDGED), ...unknownWords(text)].join(' ');
+      if (read !== '1 NEW_TRADE XAUUSD SELL 3605 3605 3615 3585') wrong.push(`${JSON.stringify(text)}: ${read}`);
+    }
+    expect(wrong.slice(0, 5)).toEqual([]);
+  });
+  it.each(['Gold sell 3605 SL 3615 TP 3585 do not trade before news', 'Gold sell 3605 SL 3615 TP 3585. Stop taking trades, no trade today', "Don't sell gold 3605 SL 3615 TP 3585", 'Stop selling gold 3605 SL 3615 TP 3585'])('but not %s', (text) => {
+    expect(extractWithRules(text).every((e) => e.event_type !== 'NEW_TRADE' || e.ambiguities.length > 0)).toBe(true);
   });
 });
