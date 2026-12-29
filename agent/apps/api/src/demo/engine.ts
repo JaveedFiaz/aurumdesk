@@ -67,7 +67,7 @@ export class DemoEngine {
   // ---- New trades, called while the paper trade opens -------------------
 
   /** Never fails the paper trade: whatever goes wrong here is logged and undone alone. */
-  async follow(tx: Queryable, o: { signalId: string; version: number; instrumentId: string; symbol: string; name: string; direction: Side; targets: number[]; quote: { bid: number; ask: number; at: Date; open: boolean } | null }, logs: AuditInput[]): Promise<void> {
+  async follow(tx: Queryable, o: { signalId: string; version: number; instrumentId: string; symbol: string; name: string; direction: Side; targets: number[]; close?: number; quote: { bid: number; ask: number; at: Date; open: boolean } | null }, logs: AuditInput[]): Promise<void> {
     if (!(await getSettings(tx)).demoOrders) return;
     const what = `${o.direction.toLowerCase()} ${o.name}`, data = { signalId: o.signalId };
     const no = (why: string) => logs.push({ level: 'WARN', category: 'EXECUTION', event: 'DEMO_NOT_TRADED', message: `Demo: ${what} not traded. ${why}`, data });
@@ -78,7 +78,7 @@ export class DemoEngine {
     try {
       const r = this.report!, paper = (await paperAccount(tx))!, spread = o.quote.ask - o.quote.bid, slip = tidy(spread * Math.max(1, paper.costs.slippagePct / 100));
       const check = await this.risk.check(tx, {
-        environment: 'DEMO', signalId: o.signalId, instrumentId: o.instrumentId, entryType: 'MARKET',
+        environment: 'DEMO', signalId: o.signalId, instrumentId: o.instrumentId, entryType: 'MARKET', ...(o.close !== undefined && { close: o.close }),
         account: { equity: r.equity, freeMargin: r.freeMargin, currency: paper.currency, leverage: paper.leverage },
         quote: { source: 'EXNESS', ...o.quote }, costs: { commissionPerLot: paper.costs.commissionPerLot, slippage: tidy(slip * 2) },
       });

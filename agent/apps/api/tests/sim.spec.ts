@@ -207,6 +207,13 @@ describe('replay', () => {
     expect(texts(r)).toEqual(['A 5m candle closed above 4330', 'Waiting order at 4330, stop 4321', 'Bought 0.02 lots at 4330, stop 4321', 'Stop moved to 4330, your breakeven rule', 'Closed 0.02 lots at 4345, target: 30.00 USD'].filter((x) => texts(r).includes(x) || !x.startsWith('Stop moved')));
     expect(r).toMatchObject({ outcome: 'TRADED', net: 30 });
   });
+  it('enters at the candle close without the return, but never late', () => {
+    const plan: ReplayInput = { ...base, retest: '5m', closeOnly: true, levels: { ...base.levels, entryType: 'LIMIT', entryMin: 4330, entryMax: 4330, stopLoss: 4325, takeProfit: [4350] } };
+    const five = (at: number, low: number, close: number, open = close): Bar[] => Array.from({ length: 5 }, (_, i): Bar => [T + (at + i) * M, open, Math.max(open, close) + 1, low, close, 0.2]);
+    expect(texts(replay(plan, [...five(0, 4327, 4332), ...five(5, 4331, 4333, 4332)])).slice(0, 2)).toEqual(['A 5m candle closed above 4330, at 4332', 'Bought 0.02 lots at 4332.2, stop 4323.2']);
+    // The price jumps away right after the close. The candles after it never touch the level again.
+    expect(replay(plan, [...five(0, 4327, 4332), ...five(5, 4338, 4339), ...five(10, 4333, 4334)])).toMatchObject({ outcome: 'BLOCKED', net: null });
+  });
   it('lets a plan wait until its area was reached, not only for a close above it', () => {
     const plan: ReplayInput = { ...base, retest: '5m', levels: { ...base.levels, entryType: 'LIMIT', entryMin: 4310, entryMax: 4310, stopLoss: 4305, takeProfit: [4330] } };
     const five = (at: number, low: number, close: number) => Array.from({ length: 5 }, (_, i): Bar => [T + (at + i) * M, 4314, 4316, low, close, 0.2]);

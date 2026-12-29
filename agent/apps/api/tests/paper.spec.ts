@@ -239,6 +239,32 @@ describe('a plan from Telegram', () => {
     await link.move('XAUUSDm', 4310.6, 4310.8);
     expect(await open()).toMatchObject([{ direction: 'SELL', entryPrice: 4310.5, stopLoss: 4320.5 }]);
   });
+  it('enters at the candle close without the return, when the owner chose that', async () => {
+    await ctx.db.query('UPDATE settings SET risk = $1', [{ ...DEFAULT_RISK, stopDistances: { XAUUSD: 10 }, telegramCloseOnly: true }]);
+    const m5 = async (bid: number, ...all: [high: number, low: number, close: number][]) => {
+      const at = Math.floor(Date.now() / (5 * M)) * 5 * M;
+      link.candles['XAUUSDm 5m'] = [...all, [bid, bid, bid] as const].map(([high, low, close], i) => [at + (i - all.length) * 5 * M, close, high, low, close, 1]);
+      await link.move('XAUUSDm', bid, bid + 0.2);
+      await retry(); await retry();
+    };
+    await send('Gold sell 4310.5 after retest\nSL 4320.5\nTP 4280\nM5', { channel: 'inbox:555' });
+    expect(await signal()).toMatchObject({ status: 'PENDING', retest: true, closeOnly: true, reasons: [{ code: 'close_only' }] });
+    await m5(4309, [4318, 4312, 4314], [4314, 4306, 4309]);
+    expect(await open()).toEqual([]); // that candle closed before the message
+    await ctx.db.query("UPDATE signals SET signalled_at = signalled_at - interval '45 minutes'");
+    await m5(4309, [4318, 4312, 4314]);
+    expect([await orders(), await open()]).toEqual([[], []]); // below it, but no candle has closed there
+    await m5(4300, [4318, 4312, 4314], [4314, 4306, 4307], [4307, 4299, 4300]);
+    expect(await open()).toEqual([]); // that close was missed, so nothing chases the price
+    await m5(4300, [4318, 4312, 4314], [4314, 4306, 4307]);
+    expect(await open()).toEqual([]); // the price ran away from the close
+    expect((await logs('PAPER_WAITS')).at(-1)).toContain('past the entry');
+    await m5(4306.8, [4318, 4312, 4314], [4314, 4306, 4307]);
+    const [trade] = await open();
+    expect(trade).toMatchObject({ direction: 'SELL' });
+    expect(trade!.entryPrice).toBeCloseTo(4306.8, 0);
+    expect(trade!.stopLoss! - trade!.entryPrice).toBeCloseTo(10, 0);
+  });
   it('on a picture whose small printed stop cannot be read is not asked about when the owner has a stop distance', { timeout: 60_000 }, async () => {
     const covered = await sharp(readFileSync(new URL('fixtures/gold-wide.jpg', import.meta.url))).composite([{ input: { create: { width: 87, height: 24, channels: 3, background: '#fff' } }, left: 1193, top: 246 }]).jpeg({ quality: 90 }).toBuffer();
     for (const [i, stopDistances, status] of [[1, { XAUUSD: 10 }, 'PENDING'], [2, {}, 'NEEDS_APPROVAL']] as const) {

@@ -26,5 +26,16 @@ export function closedBeyond(candles: Candle[], s: SignalLevels, since: number, 
   }
   return false;
 }
+/**
+ * The close of the candle that finished last, when it broke through the entry after the signal. Null otherwise.
+ * Only that candle counts. An older close is a missed moment, and the price may be far away by now.
+ */
+export function breakClose(candles: Candle[], s: SignalLevels, since: number, length: CandleLength): number | null {
+  const level = retestLevel(s), [before, last] = [candles.at(-3), candles.at(-2)], buy = s.direction === 'BUY';
+  if (level === null || !last || last[0] + CANDLE_MS[length] <= since) return null;
+  const beyond = (price: number) => (buy ? price > level : price < level);
+  const came = (buy ? last[3] <= level : last[2] >= level) || (!!before && !beyond(before[4]));
+  return beyond(last[4]) && came ? last[4] : null;
+}
 /** The far end of the entry range. The trade then waits there as a limit order. */
 export const retestLevel = (s: SignalLevels) => entryPrice({ ...s, entryType: 'LIMIT' });

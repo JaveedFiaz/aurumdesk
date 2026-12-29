@@ -29,7 +29,7 @@ Asked for by the owner, who has no computer: follow a public price, corrected by
 
 | Check | Result |
 |---|---|
-| API, engine, rules, database and stream tests | 521 passed |
+| API, engine, rules, database and stream tests | 524 passed |
 | Browser tests, one of them for this page on a phone screen | 4 passed |
 
 **Not tested:** a comparison with the owner's Exness app, and a trade while the gold market is open.
@@ -58,7 +58,7 @@ How it works: [docs/YOUTUBE.md](docs/YOUTUBE.md).
 | Understands trading speech in Urdu, Hindi and English | Done for text. The sound becomes text in Chrome |
 | A box alone is never a trade; the speaker's entry or "trade active" on the chart is | Done |
 | While Bullish Bull Master is live, the stream decides and not Telegram | Done |
-| A Telegram plan waits for the area, a candle close and the retest | Done, can be switched off |
+| A Telegram plan waits for a candle close beyond its level. The retest can be added under Risk management | Done |
 | Asks before every stream trade, unless the owner switches that off for a channel | Done |
 
 | Check | Result |

@@ -85,6 +85,8 @@ export interface Signal extends SignalLevels {
   status: SignalStatus;
   /** A candle must close beyond the entry first. The trade opens when the price comes back to it. */
   retest: boolean;
+  /** With `retest`: the trade opens at that candle's close, without the return. */
+  closeOnly: boolean;
   reasons: Reason[];
   signalledAt: string;
   expiresAt: string | null;

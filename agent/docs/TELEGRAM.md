@@ -90,18 +90,23 @@ Switch it off under **Risk management > Trade the pictures I send to my bot**.
 Write to your bot like this. `M5` is the candle length, and without it 15 minutes are used.
 
 ```
-Gold sell 3583.68 after retest
+Gold sell 3583.68 after candle close
 SL 3593.68
 TP 3567.09
 M5
 ```
 
-Nothing is placed ahead of time. The price has to reach the level, a candle has to close out of it, and the price has to
-come back. Only then the trade opens. In your own chat with the bot "after retest" and "after candle close and retest" are not asked about.
+Nothing is placed ahead of time. A sell opens when a candle closes below its level, a buy when one closes above. The candle has to come
+from the level and finish after your message. The stop is your own distance from the price you get. If the PC was off at that close, or the price
+has already moved too far from it, the agent waits for the next close through the level and does not chase the price.
+
+To wait for the price to come back to the level as well, switch off **Risk management > Enter at the candle close, without the retest**.
+While it is on, the words "after retest" in a message or on a picture do not make the trade wait, and the signal says so.
+
 Any other condition, such as "maybe" or "if the news is good", still is, and the question names the words that were not understood.
 
 A new plan of your own is not held up by an older one that was never approved. The older one stays in Approvals with a note, or is
-cancelled when the new one is the same trade. Your own plans that wait for the retest do not contradict each other, because the
+cancelled when the new one is the same trade. Your own waiting plans do not contradict each other, because the
 candle close decides which one is traded. Your risk limits hold for all of them together. The same side at nearly the same price, closer
 than the stop distance, may be a correction and still leads to a question. When you name no market and the price fits only one, that
 one is used, and the signal says so.

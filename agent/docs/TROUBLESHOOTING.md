@@ -21,7 +21,7 @@
 | Live stream: a red message about the key | The YouTube key is wrong, or YouTube Data API v3 is not enabled for its project. |
 | Live stream: no speech appears | Use Google Chrome on a computer and switch on "Also share tab audio" when you choose the tab. |
 | Live stream: the box is not read | Make the video larger and choose a higher quality in YouTube. |
-| A Telegram plan does not start | It waits for the area, a candle close and the retest, or Bullish Bull Master is live. System logs says which. |
+| A Telegram plan does not start | It waits for a candle to close beyond its level (and for the retest, if you chose that), or Bullish Bull Master is live. System logs says which. |
 | Anything else | `docker compose logs --tail 100` in the `agent` folder. |
 
 The agent reconnects to its database and queue by itself. After an interruption, System logs shows what was down and for how long.

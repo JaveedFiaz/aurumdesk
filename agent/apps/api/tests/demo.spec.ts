@@ -95,6 +95,20 @@ describe('orders on the demo account', () => {
     } finally { await tx.query('ROLLBACK'); tx.release(); }
   });
 
+  it('open at the candle close when the owner wants no retest, measured from that close', async () => {
+    await ctx.db.query('UPDATE settings SET risk = $1', [{ ...DEFAULT_RISK, telegramCloseOnly: true }]);
+    await on();
+    await send('Gold sell 4325 SL 4335 TP 4290 M5');
+    await ctx.db.query("UPDATE signals SET signalled_at = signalled_at - interval '45 minutes'");
+    // The close is 5 below the level, further than a trade at the level itself could be away.
+    const at = Math.floor(Date.now() / 300_000) * 300_000;
+    link.candles['XAUUSDm 5m'] = [[at - 600_000, 4328, 4330, 4326, 4328, 1], [at - 300_000, 4328, 4328, 4319, 4320, 1], [at, 4320, 4320, 4319, 4319.8, 1]];
+    await settle(); await settle();
+    expect(broker.got).toMatchObject([{ kind: 'OPEN', side: 'SELL', target: 4290 }]);
+    expect((broker.got[0] as { stop: number }).stop).toBeCloseTo(4328.8, 0);
+    expect(await status()).toMatchObject({ status: 'FILLED' });
+  });
+
   it('follow the paper trade: open once, move to breakeven, take part profit, close', async () => {
     await on();
     await send(GOLD);

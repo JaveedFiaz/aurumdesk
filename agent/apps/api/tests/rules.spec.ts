@@ -65,7 +65,7 @@ describe('conditional plans, as drawn on the channel\'s charts', () => {
 
 describe('one plan in the many ways traders write it', () => {
   const heads = (n: string, d: string, r: string) => [`${n} ${d} Entry at 3605 ${r}`, `${n} ${d} 3605 ${r}`, `${d} ${n} @ 3605 ${r}`, `${n} ${d} ${r}\nEntry: 3605`, `${n}\n${d} 3605 ${r}`, `${n} ${d} zone 3605 ${r}`, `${n} ${d} from 3605 ${r}`, `${n} ${d} below 3605 ${r}`, `I want to ${d} ${n} at 3605 ${r}`];
-  const rules = ['after retest', 'after candle close and retest', 'when candle closes below and retest', 'wait for retest', '(after retest)', 'after cc and retest', 'once retested', ''];
+  const rules = ['after retest', 'after candle close and retest', 'when candle closes below and retest', 'wait for retest', '(after retest)', 'after cc and retest', 'once retested', 'after candle close', 'after candle close below', 'when candle closes below', 'on 5 min candle close', ''];
   const labels = [['SL', 'TP'], ['Stop loss', 'Take Profit'], ['Stop Loss:', 'Take Profit:'], ['stoploss', 'takeprofit'], ['S/L', 'T/P'], ['Stop', 'Target'], ['SL -', 'TP -'], ['stop loss at', 'take profit at'], ['SL:', 'TP1:']];
   for (const [name, side] of [['Gold', 'short'], ['XAUUSD', 'Selling'], ['gold', 'SELL']] as const) it(`${name} ${side}`, () => {
     const wrong: string[] = [];

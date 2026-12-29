@@ -4,7 +4,7 @@ import { audit, writeAudit, type AuditInput } from '../audit.js';
 import type { Bus } from '../bus.js';
 import { transaction, type Db, type Queryable } from '../db/index.js';
 import { HttpError } from '../errors.js';
-import { candleLength, closedBeyond, type CandleLength } from '../exness/candles.js';
+import { candleLength, breakClose, closedBeyond, type CandleLength } from '../exness/candles.js';
 import type { DemoEngine } from '../demo/engine.js';
 import { lossesToday, type RiskEngine } from '../risk/engine.js';
 import { lossStop } from '../risk/gate.js';
@@ -212,7 +212,7 @@ export class PaperEngine {
     }));
   }
 
-  private async open(tx: Queryable, o: Omit<Waiting, 'id' | 'type' | 'price' | 'riskCheckId'>, orderId: string, price: number, at: Date, account: PaperAccount, logs: AuditInput[], quote: Feed['quotes'][number] | null): Promise<Open> {
+  private async open(tx: Queryable, o: Omit<Waiting, 'id' | 'type' | 'price' | 'riskCheckId'> & { close?: number }, orderId: string, price: number, at: Date, account: PaperAccount, logs: AuditInput[], quote: Feed['quotes'][number] | null): Promise<Open> {
     // A real order needs Exness's own price.
     if (o.broker === 'EXNESS') await this.demo.follow(tx, { ...o, quote: quote && { bid: quote.bid, ask: quote.ask, at: quote.at, open: quote.open } }, logs);
     const night = nextNight(at.getTime()), commission = -money((account.costs.commissionPerLot / 2) * o.volume);
@@ -299,10 +299,14 @@ export class PaperEngine {
     if (!q) return f.estimate ? `Compare the price of ${s.instrument} with your Exness app first, in Settings.` : ''; // The price arrives with the next delivery.
     if (q.hold) return q.hold;
     const retest = s.retest && s.entryType !== 'MARKET';
+    let close: number | undefined;
     if (retest) {
       const length = candleLength(s.timeframe), candles = this.candles(broker, i.symbol, length);
       if (!candles) return '';
-      if (!closedBeyond(candles, s, Date.parse(s.signalledAt), length)) return s.entryType === 'LIMIT' ? `The price has to reach the area, then a ${length} candle has to close ${s.direction === 'BUY' ? 'above' : 'below'} it.` : `No ${length} candle has closed ${s.direction === 'BUY' ? 'above' : 'below'} the entry yet.`;
+      if (s.closeOnly) {
+        close = breakClose(candles, s, Date.parse(s.signalledAt), length) ?? undefined;
+        if (close === undefined) return `A ${length} candle has to close ${s.direction === 'BUY' ? 'above' : 'below'} the entry.`;
+      } else if (!closedBeyond(candles, s, Date.parse(s.signalledAt), length)) return s.entryType === 'LIMIT' ? `The price has to reach the area, then a ${length} candle has to close ${s.direction === 'BUY' ? 'above' : 'below'} it.` : `No ${length} candle has closed ${s.direction === 'BUY' ? 'above' : 'below'} the entry yet.`;
     }
     const logs: AuditInput[] = [];
     const out = await transaction(this.db, async (tx) => {
@@ -313,7 +317,7 @@ export class PaperEngine {
       const tick: Tick = { t: Math.min(q.t - f.clock, now.getTime()), bid: q.bid, ask: q.ask };
       const rules: Rules = { contract: i.contract, slippagePct: account.costs.slippagePct, breakeven: {} };
       const check = await this.risk.check(tx, {
-        environment: 'PAPER', signalId: s.id, instrumentId: i.instrumentId, now, ...(retest && { entryType: 'LIMIT' as const }),
+        environment: 'PAPER', signalId: s.id, instrumentId: i.instrumentId, now, ...(close !== undefined ? { entryType: 'MARKET' as const, close } : retest && { entryType: 'LIMIT' as const }),
         account: { equity: figures.account.equity!, freeMargin: figures.account.freeMargin!, currency: account.currency, leverage: account.leverage },
         // Entry and exit can each slip.
         quote: { source: broker, bid: tick.bid, ask: tick.ask, at: q.at, open: q.open }, costs: { commissionPerLot: account.costs.commissionPerLot, slippage: tidy(slippage(tick, rules) * 2) },
@@ -334,8 +338,8 @@ export class PaperEngine {
           said = '';
         }
       } else {
-        const type = retest ? 'LIMIT' : s.entryType!, n = (await tx.query<{ n: number }>("SELECT count(*)::int AS n FROM orders WHERE signal_id = $1 AND environment = 'PAPER'", [s.id])).rows[0]!.n;
-        const o = { ...i, signalId: s.id, version: s.version, name: s.instrument!, direction: s.direction!, volume: check.volume!, stop: check.stop!, targets: nearestFirst(s.takeProfit, s.direction!) };
+        const type = close !== undefined ? 'MARKET' : retest ? 'LIMIT' : s.entryType!, n = (await tx.query<{ n: number }>("SELECT count(*)::int AS n FROM orders WHERE signal_id = $1 AND environment = 'PAPER'", [s.id])).rows[0]!.n;
+        const o = { ...i, signalId: s.id, version: s.version, name: s.instrument!, direction: s.direction!, volume: check.volume!, stop: check.stop!, targets: nearestFirst(s.takeProfit, s.direction!), ...(close !== undefined && { close }) };
         const { rows: [order] } = await tx.query<{ id: string }>(
           `INSERT INTO orders (execution_key, environment, signal_id, signal_version, risk_check_id, instrument_id, direction, type, volume, price, stop_loss, take_profit, targets, status, paper_account_id)
            VALUES ($1,'PAPER',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,

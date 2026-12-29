@@ -60,6 +60,8 @@ export const riskConfigSchema = z
     pendingSignalHours: z.number().int().min(1).max(168),
     /** A plan from Telegram enters only after the price reached its area, a candle closed back out of it and the price returned. */
     telegramRetest: z.boolean().default(true),
+    /** Such a plan enters at the candle's close already, without the return, whatever the message says about a retest. */
+    telegramCloseOnly: z.boolean().default(false),
     /** Pictures the owner sends to the bot in a private chat wait for the retest without asking, when everything on them was read clearly. */
     ownPictures: z.boolean().default(false),
     /** Broker symbols that must never be traded. */
@@ -95,6 +97,7 @@ export const DEFAULT_RISK: RiskConfig = {
   marketSignalMinutes: 15,
   pendingSignalHours: 24,
   telegramRetest: true,
+  telegramCloseOnly: false,
   ownPictures: false,
   blockedInstruments: [],
 };

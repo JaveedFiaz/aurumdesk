@@ -241,7 +241,9 @@ export class SignalEngine {
     // Each doubt lowered the certainty, so one that the owner's rules answer gives it back.
     const confidence = Math.max(e.extraction_confidence, Math.min(0.95, Math.round((e.extraction_confidence + 0.2 * Math.max(0, e.ambiguities.length - doubts.length)) * 100) / 100));
     const reasons = validate(levels, { risk: c.risk, ambiguities: doubts, confidence });
-    if (own) reasons.push({ level: 'NOTE', code: 'own_picture', message: 'Read from the picture you sent. It waits for the area, a candle close and the retest.' });
+    const closeOnly = c.risk.telegramCloseOnly && isPlan(c) && levels.entryType !== 'MARKET' && !NOW.test(c.source.body ?? '');
+    if (own) reasons.push({ level: 'NOTE', code: 'own_picture', message: `Read from the picture you sent. It waits for the area and a candle close${closeOnly ? '' : ', then the retest'}.` });
+    if (closeOnly && asksRetest(c, e)) reasons.push({ level: 'NOTE', code: 'close_only', message: 'The message speaks of a retest. Your rule is the candle close only, so the trade does not wait for the retest.' });
     if (market) reasons.push({ level: 'NOTE', code: 'market_by_price', message: `No market was named. Only ${market} trades near ${read.entry!.min}, so it is used.` });
     reasons.push(...mediaNote(c));
     const leader = c.source.source === 'TELEGRAM' ? await leadingStream(c.tx) : null;
@@ -256,10 +258,10 @@ export class SignalEngine {
     // PostgreSQL requires max >= min, which the readers guarantee.
     const { rows } = await c.tx.query<{ id: string }>(
       `INSERT INTO signals (source_event_id, source, instrument, direction, entry_type, entry_min, entry_max, stop_loss, take_profit, timeframe,
-         confidence, status, status_reasons, extraction, dedupe_key, signalled_at, expires_at, retest)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
+         confidence, status, status_reasons, extraction, dedupe_key, signalled_at, expires_at, retest, close_only)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id`,
       [c.source.id, c.source.source, levels.instrument, levels.direction, levels.entryType, levels.entryMin, levels.entryMax, levels.stopLoss, levels.takeProfit,
-        e.timeframe, confidence, status, JSON.stringify(reasons), { extractor: c.extractor, event: e }, dedupeKey(levels), c.source.occurred_at, expires, own || needsRetest(c, e)]);
+        e.timeframe, confidence, status, JSON.stringify(reasons), { extractor: c.extractor, event: e }, dedupeKey(levels), c.source.occurred_at, expires, own || needsRetest(c, e), closeOnly]);
     const id = rows[0]!.id;
     await this.record(c, id, 'NEW_TRADE', { levels, status, reasons });
     if (status === 'NEEDS_APPROVAL') await this.ask(c, id, reasons, e);

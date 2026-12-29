@@ -1,8 +1,8 @@
-import { tidy, type ExtractedEvent, type PaperCosts, type Replay, type ReplayResult, type RiskConfig, type SignalLevels } from '@agent/shared';
+import { tidy, type Candle, type ExtractedEvent, type PaperCosts, type Replay, type ReplayResult, type RiskConfig, type SignalLevels } from '@agent/shared';
 import type { Bus } from '../bus.js';
 import type { Db } from '../db/index.js';
 import { HttpError } from '../errors.js';
-import { CANDLE_MS, candleLength, retestLevel, type CandleLength } from '../exness/candles.js';
+import { breakClose, CANDLE_MS, candleLength, retestLevel, type CandleLength } from '../exness/candles.js';
 import { checkTrade, type Contract } from '../risk/gate.js';
 import { getSettings } from '../settings.js';
 import { findSignals, levelsOf } from '../signals/store.js';
@@ -17,6 +17,8 @@ export interface ReplayInput {
   levels: SignalLevels;
   /** Wait for a candle of this length to close beyond the entry first. */
   retest: CandleLength | null;
+  /** Enter at that close, without the return. */
+  closeOnly?: boolean;
   from: number;
   /** Later messages about this trade. */
   updates: { t: number; event: ExtractedEvent }[];
@@ -36,6 +38,7 @@ export function replay(i: ReplayInput, bars: Bar[]): ReplayResult {
   const updates = [...i.updates].sort((a, b) => a.t - b.t);
   let order: { direction: 'BUY' | 'SELL'; type: 'LIMIT' | 'STOP'; price: number; stop: number; volume: number } | null = null;
   let trade: Trade | null = null, volume: number | null = null, net = 0, night = 0, armed = !i.retest, reached = s.entryType !== 'LIMIT', close: { at: number; price: number } | null = null, blocked = '';
+  let built: Candle[] = [], broke: number | null = null;
   const done = (outcome: ReplayResult['outcome'], open = false): ReplayResult => ({ outcome, steps, volume, net: outcome === 'TRADED' ? money(net) : null, open });
 
   const enter = (t: number, price: number, stop: number, size: number) => {
@@ -58,7 +61,16 @@ export function replay(i: ReplayInput, bars: Bar[]): ReplayResult {
 
   for (const [t, o, h, l, c, spread] of bars) {
     const at = (bid: number, smooth = true): Tick => ({ t, bid, ask: tidy(bid + spread), smooth }), start = at(o, false);
-    if (i.retest && !armed) {
+    if (i.retest && i.closeOnly) {
+      const at = Math.floor(t / CANDLE_MS[i.retest]) * CANDLE_MS[i.retest], last = built.at(-1);
+      if (last?.[0] === at) built[built.length - 1] = [at, last[1], Math.max(last[2], h), Math.min(last[3], l), c, 0];
+      else {
+        built = [...built, [at, o, h, l, c, 0] as Candle].slice(-3);
+        broke = breakClose(built, s, i.from, i.retest);
+        armed = broke !== null;
+        if (armed && !trade) say(t, `A ${i.retest} candle closed ${buy ? 'above' : 'below'} ${retestLevel(s)}, at ${broke}`);
+      }
+    } else if (i.retest && !armed) {
       const bucket = Math.floor(t / CANDLE_MS[i.retest]) * CANDLE_MS[i.retest], level = retestLevel(s);
       if (reached && close && close.at !== bucket && level !== null && (buy ? close.price > level : close.price < level)) { armed = true; say(t, `A ${i.retest} candle closed ${buy ? 'above' : 'below'} ${level}`); }
       if (level !== null) reached ||= buy ? l <= level : h >= level;
@@ -79,9 +91,9 @@ export function replay(i: ReplayInput, bars: Bar[]): ReplayResult {
     if (!trade && !order) {
       if (t >= expires) { say(t, blocked ? `Expired. ${blocked}` : 'Expired without an entry'); return done(blocked ? 'BLOCKED' : 'NOT_FILLED'); }
       if (armed) {
-        const now = new Date(t), entryType = i.retest && s.entryType !== 'MARKET' ? 'LIMIT' : s.entryType;
+        const now = new Date(t), entryType = i.retest && s.entryType !== 'MARKET' ? (i.closeOnly ? 'MARKET' : 'LIMIT') : s.entryType;
         const d = checkTrade({
-          signal: { ...s, entryType, status: 'APPROVED', expiresAt: new Date(expires), reasons: ['stop_no_rule', 'target_close'] }, controls: { monitoringEnabled: true, newTradingEnabled: true, emergencyStop: false, dailyLockUntil: null },
+          signal: { ...s, entryType, ...(broke !== null && { entryMin: broke, entryMax: broke }), status: 'APPROVED', expiresAt: new Date(expires), reasons: ['stop_no_rule', 'target_close'] }, controls: { monitoringEnabled: true, newTradingEnabled: true, emergencyStop: false, dailyLockUntil: null },
           risk, contract, account: { equity: i.account.balance, freeMargin: i.account.balance, currency: i.account.currency, leverage: i.account.leverage }, quote: { source: 'EXNESS', bid: start.bid, ask: start.ask, at: now, open: true },
           costs: { commissionPerLot: costs.commissionPerLot, slippage: tidy(slippage(start, rules) * 2) }, day: { startEquity: i.account.balance, realized: 0 }, open: [], used: false, now,
         });
@@ -190,7 +202,7 @@ export class Replays {
     for (const e of events) if (['approved', 'edited'].includes(e.payload.why ?? '') && e.payload.to) levels = e.payload.to.levels;
     const shifted = Math.abs(r.from - Date.parse(s.signalledAt)) > 60_000;
     return {
-      levels, retest: s.retest && levels.entryType !== 'MARKET' ? candleLength(s.timeframe) : null, from: r.from, risk, costs: a.costs, swap: k.specification.swap ?? null,
+      levels, retest: s.retest && levels.entryType !== 'MARKET' ? candleLength(s.timeframe) : null, closeOnly: s.closeOnly, from: r.from, risk, costs: a.costs, swap: k.specification.swap ?? null,
       updates: shifted ? [] : events.filter((e) => e.payload.event && e.at && !['NEW_TRADE', 'STATUS_CHANGE'].includes(e.event_type)).map((e) => ({ t: e.at!.getTime(), event: e.payload.event! })),
       contract: { tickSize: Number(k.tick_size), tickValue: Number(k.tick_value), minLot: Number(k.min_lot), maxLot: k.max_lot === null ? null : Number(k.max_lot), lotStep: Number(k.lot_step), minStopTicks: Number(k.min_stop_ticks ?? 0), tradable: true },
       account: { balance: (await paperFigures(this.db)).account.equity!, currency: a.currency, leverage: a.leverage },

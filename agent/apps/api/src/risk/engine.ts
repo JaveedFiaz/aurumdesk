@@ -51,7 +51,7 @@ export class RiskEngine {
    * Checks one signal against live figures and records the result for good. Run it in the transaction
    * that creates the order: checks wait for each other, so two trades cannot use the same budget.
    */
-  async check(tx: Queryable, o: { environment: Environment; signalId: string; instrumentId: string; account: Account; quote: Quote; costs: Costs; now?: Date; /** For a retest the entry has become a limit order. For the demo account it is always a trade at the market. */ entryType?: 'LIMIT' | 'MARKET' }): Promise<Decision & { id: string }> {
+  async check(tx: Queryable, o: { environment: Environment; signalId: string; instrumentId: string; account: Account; quote: Quote; costs: Costs; now?: Date; /** For a retest the entry has become a limit order. For the demo account it is always a trade at the market. */ entryType?: 'LIMIT' | 'MARKET'; /** The candle close that starts the trade. The price may not have moved far from it. */ close?: number }): Promise<Decision & { id: string }> {
     await tx.query("SELECT pg_advisory_xact_lock(hashtext('aurumdesk-agent:risk'))");
     await tx.query('SELECT 1 FROM settings FOR SHARE');
     const { risk, controls } = await getSettings(tx);
@@ -81,7 +81,7 @@ export class RiskEngine {
     const used = (await tx.query("SELECT 1 FROM orders WHERE signal_id = $1 AND environment = $2 AND status NOT IN ('REJECTED','CANCELLED') LIMIT 1", [s.id, o.environment])).rowCount! > 0;
 
     const decision = checkTrade({
-      signal: { ...levelsOf(s), ...(o.entryType && { entryType: o.entryType }), status: s.status, expiresAt: s.expiresAt ? new Date(s.expiresAt) : null, reasons: s.reasons.map((r) => r.code) }, controls, risk, account: o.account, quote: o.quote, costs: o.costs, used, now, losses: await lossesToday(tx, o.environment, now), paper: o.environment === 'PAPER',
+      signal: { ...levelsOf(s), ...(o.entryType && { entryType: o.entryType }), ...(o.close !== undefined && { entryMin: o.close, entryMax: o.close }), status: s.status, expiresAt: s.expiresAt ? new Date(s.expiresAt) : null, reasons: s.reasons.map((r) => r.code) }, controls, risk, account: o.account, quote: o.quote, costs: o.costs, used, now, losses: await lossesToday(tx, o.environment, now), paper: o.environment === 'PAPER',
       contract: { tickSize: num(spec.tick_size), tickValue: num(spec.tick_value), minLot: num(spec.min_lot), maxLot: spec.max_lot === null ? null : Number(spec.max_lot), lotStep: num(spec.lot_step), minStopTicks: Number(spec.min_stop_ticks ?? 0), tradable: spec.tradable },
       day: day && { startEquity: day.startEquity, realized: realized! },
       open: open.map((x) => ({ risk: x.risk === null ? null : Number(x.risk), exposure: num(x.exposure) })),
